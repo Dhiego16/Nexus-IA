@@ -35,6 +35,7 @@ export interface ServiceOrder {
   id: string;
   number: number;
   customerId: string;
+  technicianId: string;
   deviceBrand: string;
   deviceModel: string;
   imei: string;
@@ -97,7 +98,18 @@ export interface Expense {
   id: string;
   description: string;
   amount: number;
+  kind: 'despesa' | 'sangria' | 'suprimento';
   createdAt: string;
+}
+
+export interface CashSession {
+  id: string;
+  openedAt: string;
+  closedAt: string | null;
+  openingBalance: number;
+  closingBalance: number | null;
+  openedBy: string;
+  closedBy: string | null;
 }
 
 export type NotificationStatus = 'pendente' | 'enviado' | 'descartado';
@@ -117,6 +129,7 @@ export interface Settings {
   address: string;
   phone: string;
   warrantyMonths: number;
+  commissionPercent: number;
   templates: Record<string, string>;
 }
 
@@ -127,6 +140,7 @@ export interface DB {
   orders: ServiceOrder[];
   sales: Sale[];
   expenses: Expense[];
+  cashSessions: CashSession[];
   notifications: Notification[];
   settings: Settings;
   nextOrderNumber: number;

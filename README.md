@@ -11,10 +11,20 @@ garantia padrão de 3 meses).
 - **Ordens de serviço:** abertura com cliente novo ou cadastrado, aparelho (marca, modelo,
   IMEI, senha), defeito, prioridade e previsão; etapas Recebido → Em análise →
   Aguard. aprovação → Em reparo → Pronto → Entregue; diagnóstico, serviço executado,
-  peças do estoque com baixa automática, mão de obra, desconto e total.
+  peças do estoque com baixa automática, mão de obra, desconto e total. Salvar fecha o
+  modal (criar e editar). Busca por nº/cliente/aparelho/defeito, filtro por status e
+  por técnico. Técnico responsável atribuído em cada OS.
 - **PDV de caixa:** grade de produtos, item avulso, cobrança direta de OS pronta (marca
-  a OS como paga e entregue), Pix / dinheiro com troco / cartões, desconto e baixa de estoque.
+  a OS como paga e entregue — as OS prontas aparecem como botões "Carregar OS #…"),
+  Pix / dinheiro com troco / cartões, desconto e baixa de estoque.
   Atalhos: `/` busca produto, `Ctrl+Enter` fecha a venda.
+- **Caixa do dia:** abertura com fundo de caixa, sangria e suprimento, saldo esperado
+  (abertura + vendas + suprimento − despesas − sangrias) e fechamento com valor
+  contado e diferença. Histórico de caixas.
+- **Comissão do técnico:** % da mão de obra (padrão 20%, editável em Avisos → Dados
+  da loja) das OS pagas e entregues no mês, por técnico, no painel do dono.
+- **Backup:** exportar e importar todos os dados em JSON (Avisos → Dados da loja).
+  Recomendado com frequência, pois os dados vivem só no navegador deste PC.
 - **Estoque:** peças e acessórios com custo, preço, entrada/saída manual e alerta de
   estoque baixo.
 - **Clientes:** cadastro com histórico de OS e WhatsApp.
@@ -49,6 +59,7 @@ diferentes. A sincronização multi-aparelho fica para uma fase 2, com backend.
 npm install
 npm run dev     # ambiente local
 npm run build   # build de produção (tsc + vite)
+node tests/smoke.mjs   # teste de fumaça da lógica (migração, comissão, caixa)
 ```
 
 Deploy automático no Vercel a cada push na branch `main`.

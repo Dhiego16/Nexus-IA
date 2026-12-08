@@ -40,7 +40,8 @@ export default function Customers({
         <button className="btn" onClick={() => setShowForm(true)}>+ Novo cliente</button>
       </div>
       <div className="grid-2" style={{ alignItems: 'start' }}>
-        <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+        <div className="panel" style={{ padding: 0 }}>
+          <div className="table-wrap">
           <table className="data">
             <thead><tr><th>Nome</th><th>Telefone</th><th>OS</th><th></th></tr></thead>
             <tbody>
@@ -55,6 +56,7 @@ export default function Customers({
               {filtered.length === 0 && <tr><td colSpan={4}><div className="empty">Nenhum cliente. Cadastre o primeiro.</div></td></tr>}
             </tbody>
           </table>
+          </div>
         </div>
         <div className="panel">
           {selected ? (

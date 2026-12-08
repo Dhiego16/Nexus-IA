@@ -7,15 +7,17 @@ import Pos from './components/Pos';
 import Stock from './components/Stock';
 import Customers from './components/Customers';
 import Dashboard from './components/Dashboard';
+import CashRegister from './components/CashRegister';
 import Notifications from './components/Notifications';
 import StatusLookup from './components/StatusLookup';
 
-type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'notices';
+type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'cash' | 'notices';
 
 const TABS: { id: Tab; label: string; roles: string[] }[] = [
   { id: 'dashboard', label: 'Painel do dono', roles: ['admin'] },
   { id: 'orders', label: 'Ordens de serviço', roles: ['admin', 'caixa', 'tecnico'] },
   { id: 'pos', label: 'PDV — Caixa', roles: ['admin', 'caixa'] },
+  { id: 'cash', label: 'Caixa do dia', roles: ['admin', 'caixa'] },
   { id: 'stock', label: 'Estoque', roles: ['admin', 'caixa', 'tecnico'] },
   { id: 'customers', label: 'Clientes', roles: ['admin', 'caixa'] },
   { id: 'notices', label: 'Avisos e configurações', roles: ['admin', 'caixa', 'tecnico'] },
@@ -130,6 +132,9 @@ export default function App() {
               {t.id === 'notices' && db.notifications.filter((n) => n.status === 'pendente').length > 0 && (
                 <span className="badge">{db.notifications.filter((n) => n.status === 'pendente').length}</span>
               )}
+              {t.id === 'stock' && db.products.filter((p) => p.stock <= p.minStock).length > 0 && (
+                <span className="badge" style={{ background: '#b91c1c' }}>{db.products.filter((p) => p.stock <= p.minStock).length}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -142,6 +147,7 @@ export default function App() {
         {tab === 'dashboard' && <Dashboard db={db} update={update} />}
         {tab === 'orders' && <Orders db={db} update={update} user={user} />}
         {tab === 'pos' && <Pos db={db} update={update} user={user} />}
+        {tab === 'cash' && <CashRegister db={db} update={update} user={user} />}
         {tab === 'stock' && <Stock db={db} update={update} />}
         {tab === 'customers' && <Customers db={db} update={update} />}
         {tab === 'notices' && <Notifications db={db} update={update} user={user} />}

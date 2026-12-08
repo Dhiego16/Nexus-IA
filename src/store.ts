@@ -23,8 +23,13 @@ export function defaultSettings(): Settings {
     address: 'Rua 23, em frente ao Terminal de Ônibus - Senador Canedo',
     phone: '(62) 99128-2841',
     warrantyMonths: 3,
+    commissionPercent: 20,
     templates: { ...DEFAULT_TEMPLATES },
   };
+}
+
+export function orderCommission(order: { laborCost: number }, commissionPercent: number): number {
+  return Math.max(0, (order.laborCost * commissionPercent) / 100);
 }
 
 export function seedDB(): DB {
@@ -39,6 +44,7 @@ export function seedDB(): DB {
     orders: [],
     sales: [],
     expenses: [],
+    cashSessions: [],
     notifications: [],
     settings: defaultSettings(),
     nextOrderNumber: 1001,
@@ -51,7 +57,15 @@ export function loadDB(): DB {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
-      if (parsed && parsed.users && parsed.settings) return { ...seedDB(), ...parsed };
+      if (parsed && parsed.users && parsed.settings) {
+        const base = seedDB();
+        const merged: DB = { ...base, ...parsed };
+        merged.settings = { ...base.settings, ...parsed.settings };
+        merged.cashSessions = parsed.cashSessions || [];
+        merged.expenses = (parsed.expenses || []).map((e) => ({ ...e, kind: e.kind || 'despesa' }));
+        merged.orders = (parsed.orders || []).map((o) => ({ ...o, technicianId: o.technicianId || '' }));
+        return merged;
+      }
     }
   } catch {
     // ignora e usa o seed

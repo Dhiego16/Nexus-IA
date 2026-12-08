@@ -52,7 +52,12 @@ export default function Stock({
     <div>
       <h1>Estoque</h1>
       <p className="subtitle">Peças e acessórios. A baixa é automática quando a peça entra numa OS ou é vendida no PDV.</p>
-      {lowCount > 0 && <div className="notice"><strong>Atenção:</strong> {lowCount} produto(s) com estoque baixo ou zerado.</div>}
+      {lowCount > 0 && (
+        <div className="alert-red">
+          <strong>⚠ Estoque baixo:</strong> {lowCount} produto(s) com estoque baixo ou zerado —{' '}
+          {db.products.filter((p) => p.stock <= p.minStock).map((p) => `${p.name} (${p.stock})`).join(', ')}. Repor antes de ficar sem peça para vender ou consertar.
+        </div>
+      )}
       <div className="toolbar">
         <input type="search" placeholder="Buscar produto…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={filter} onChange={(e) => setFilter(e.target.value)}>
@@ -64,7 +69,8 @@ export default function Stock({
         <span className="spacer" />
         <button className="btn" onClick={() => setShowForm(true)}>+ Novo produto</button>
       </div>
-      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="panel" style={{ padding: 0 }}>
+        <div className="table-wrap">
         <table className="data">
           <thead><tr><th>Produto</th><th>Tipo</th><th className="num">Custo</th><th className="num">Preço</th><th className="num">Margem</th><th className="num">Estoque</th><th className="num">Mín.</th><th></th></tr></thead>
           <tbody>
@@ -83,6 +89,7 @@ export default function Stock({
             {filtered.length === 0 && <tr><td colSpan={8}><div className="empty">Nenhum produto. Cadastre peças e acessórios para vender e usar nas OS.</div></td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
       <div className="panel">
         <h2>Entrada / saída manual</h2>

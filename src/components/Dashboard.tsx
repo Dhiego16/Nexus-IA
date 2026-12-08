@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DB } from '../types';
-import { brl, fmtDateTime, uid } from '../store';
+import { brl, fmtDateTime, orderCommission, uid } from '../store';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Dashboard({
@@ -27,6 +27,22 @@ export default function Dashboard({
   const expMonth = expensesMonth.reduce((s, x) => s + x.amount, 0);
   const openOrders = db.orders.filter((o) => o.status !== 'Entregue').length;
   const readyOrders = db.orders.filter((o) => o.status === 'Pronto').length;
+  const lowStock = db.products.filter((p) => p.stock <= p.minStock);
+
+  // Comissão do mês: % da mão de obra das OS pagas e entregues, por técnico
+  const commissionByTech = useMemo(() => {
+    const map = new Map<string, { name: string; orders: number; labor: number; commission: number }>();
+    for (const o of db.orders) {
+      if (!o.paid || o.status !== 'Entregue' || o.createdAt.slice(0, 7) !== month) continue;
+      const name = db.users.find((u) => u.id === o.technicianId)?.name || 'Sem técnico';
+      const cur = map.get(o.technicianId || 'none') || { name, orders: 0, labor: 0, commission: 0 };
+      cur.orders += 1;
+      cur.labor += o.laborCost;
+      cur.commission += orderCommission(o, db.settings.commissionPercent);
+      map.set(o.technicianId || 'none', cur);
+    }
+    return [...map.values()].sort((a, b) => b.commission - a.commission);
+  }, [db.orders, db.users, db.settings.commissionPercent, month]);
 
   const byPayment = useMemo(() => {
     const map = new Map<string, number>();
@@ -50,7 +66,7 @@ export default function Dashboard({
   function addExpense(e: React.FormEvent) {
     e.preventDefault();
     if (!expenseDesc.trim() || expenseAmount <= 0) return;
-    update((d) => { d.expenses.push({ id: uid(), description: expenseDesc.trim(), amount: expenseAmount, createdAt: new Date().toISOString() }); });
+    update((d) => { d.expenses.push({ id: uid(), description: expenseDesc.trim(), amount: expenseAmount, kind: 'despesa', createdAt: new Date().toISOString() }); });
     setExpenseDesc(''); setExpenseAmount(0);
   }
 
@@ -58,6 +74,12 @@ export default function Dashboard({
     <div>
       <h1>Painel do dono</h1>
       <p className="subtitle">Visão geral da loja, vendas e financeiro.</p>
+      {lowStock.length > 0 && (
+        <div className="alert-red">
+          <strong>Estoque baixo:</strong> {lowStock.length} produto(s) com estoque baixo ou zerado —{' '}
+          {lowStock.map((p) => `${p.name} (${p.stock})`).join(', ')}. Repor antes de ficar sem peça.
+        </div>
+      )}
       <div className="cards">
         <div className="card"><div className="label">Vendas hoje</div><div className="value">{brl(totalToday)}</div><div className="detail">{salesToday.length} venda(s) • saídas {brl(expToday)}</div></div>
         <div className="card"><div className="label">Vendas no mês</div><div className="value">{brl(totalMonth)}</div><div className="detail">{salesMonth.length} venda(s) • saídas {brl(expMonth)}</div></div>
@@ -95,8 +117,18 @@ export default function Dashboard({
         </div>
       </div>
 
-      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="panel">
+        <h2>Comissão dos técnicos — mês ({db.settings.commissionPercent}% da mão de obra das OS pagas e entregues)</h2>
+        {commissionByTech.length === 0 && <p className="muted">Nenhuma OS paga e entregue neste mês ainda. Atribua o técnico na OS para a comissão aparecer aqui.</p>}
+        {commissionByTech.map((c) => (
+          <div key={c.name} className="cart-line"><span>{c.name} • {c.orders} OS • mão de obra {brl(c.labor)}</span><strong>{brl(c.commission)}</strong></div>
+        ))}
+        <p className="muted small">O percentual é editável em Avisos → Dados da loja.</p>
+      </div>
+
+      <div className="panel" style={{ padding: 0 }}>
         <div style={{ padding: '20px 22px 0' }}><h2 style={{ margin: 0 }}>Vendas recentes</h2></div>
+        <div className="table-wrap">
         <table className="data">
           <thead><tr><th>Venda</th><th>Itens</th><th>Pagamento</th><th>Atendente</th><th>Data</th><th className="num">Total</th><th></th></tr></thead>
           <tbody>
@@ -114,19 +146,22 @@ export default function Dashboard({
             {db.sales.length === 0 && <tr><td colSpan={7}><div className="empty">Nenhuma venda registrada ainda.</div></td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
 
-      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="panel" style={{ padding: 0 }}>
         <div style={{ padding: '20px 22px 0' }}><h2 style={{ margin: 0 }}>Saídas de caixa recentes</h2></div>
+        <div className="table-wrap">
         <table className="data">
-          <thead><tr><th>Descrição</th><th>Data</th><th className="num">Valor</th></tr></thead>
+          <thead><tr><th>Descrição</th><th>Tipo</th><th>Data</th><th className="num">Valor</th></tr></thead>
           <tbody>
             {[...db.expenses].reverse().slice(0, 10).map((e) => (
-              <tr key={e.id}><td>{e.description}</td><td>{fmtDateTime(e.createdAt)}</td><td className="num">{brl(e.amount)}</td></tr>
+              <tr key={e.id}><td>{e.description}</td><td>{e.kind === 'sangria' ? 'Sangria' : e.kind === 'suprimento' ? 'Suprimento' : 'Despesa'}</td><td>{fmtDateTime(e.createdAt)}</td><td className="num">{brl(e.amount)}</td></tr>
             ))}
-            {db.expenses.length === 0 && <tr><td colSpan={3}><div className="empty">Nenhuma saída registrada.</div></td></tr>}
+            {db.expenses.length === 0 && <tr><td colSpan={4}><div className="empty">Nenhuma saída registrada.</div></td></tr>}
           </tbody>
         </table>
+        </div>
       </div>
 
       {printSale && (

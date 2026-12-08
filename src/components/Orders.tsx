@@ -23,6 +23,7 @@ export default function Orders({
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [techFilter, setTechFilter] = useState<string>('todos');
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState<ServiceOrder | null>(null);
   const [printOrder, setPrintOrder] = useState<ServiceOrder | null>(null);
@@ -42,10 +43,14 @@ export default function Orders({
   const customerName = (id: string) => db.customers.find((c) => c.id === id)?.name || '—';
   const customerPhone = (id: string) => db.customers.find((c) => c.id === id)?.phone || '';
 
+  const technicians = db.users.filter((u) => u.role === 'tecnico' || u.role === 'admin');
+  const techName = (id: string) => db.users.find((u) => u.id === id)?.name || '—';
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
     return db.orders
       .filter((o) => (statusFilter === 'todos' ? true : o.status === statusFilter))
+      .filter((o) => (techFilter === 'todos' ? true : o.technicianId === techFilter))
       .filter((o) => {
         if (!q) return true;
         return (
@@ -57,7 +62,7 @@ export default function Orders({
       })
       .sort((a, b) => b.number - a.number);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db.orders, db.customers, search, statusFilter]);
+  }, [db.orders, db.customers, search, statusFilter, techFilter]);
 
   function notify(order: ServiceOrder, status: OrderStatus) {
     const name = customerName(order.customerId);
@@ -98,14 +103,19 @@ export default function Orders({
           <option value="todos">Todos os status</option>
           {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
+        <select value={techFilter} onChange={(e) => setTechFilter(e.target.value)} title="Filtrar por técnico">
+          <option value="todos">Todos os técnicos</option>
+          {technicians.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
         <span className="spacer" />
         <button className="btn" onClick={() => setShowForm(true)}>+ Nova OS <kbd>N</kbd></button>
       </div>
 
-      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="panel" style={{ padding: 0 }}>
+        <div className="table-wrap">
         <table className="data">
           <thead>
-            <tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Defeito</th><th>Status</th><th>Previsão</th><th className="num">Total</th><th>Pago</th><th>Aberta</th></tr>
+            <tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Defeito</th><th>Técnico</th><th>Status</th><th>Previsão</th><th className="num">Total</th><th>Pago</th><th>Aberta</th></tr>
           </thead>
           <tbody>
             {filtered.map((o) => (
@@ -114,6 +124,7 @@ export default function Orders({
                 <td>{customerName(o.customerId)}</td>
                 <td>{o.deviceBrand} {o.deviceModel}</td>
                 <td>{o.defect}</td>
+                <td>{techName(o.technicianId)}</td>
                 <td><span className={statusPill(o.status)}>{o.status}</span></td>
                 <td>{fmtDate(o.expectedDate)}</td>
                 <td className="num">{brl(orderTotal(o))}</td>
@@ -122,15 +133,17 @@ export default function Orders({
               </tr>
             ))}
             {filtered.length === 0 && (
-              <tr><td colSpan={9}><div className="empty">Nenhuma OS encontrada. Cadastre clientes e produtos e abra a primeira OS.</div></td></tr>
+              <tr><td colSpan={10}><div className="empty">Nenhuma OS encontrada. Cadastre clientes e produtos e abra a primeira OS.</div></td></tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
-      {showForm && <OrderForm db={db} update={update} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
+      {showForm && <OrderForm db={db} update={update} user={user} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
       {selected && (
         <OrderDetail
+          key={selected.id}
           db={db}
           update={update}
           order={selected}
@@ -169,11 +182,13 @@ function PrintDocPreview({ order, customerName }: { order: ServiceOrder; custome
 function OrderForm({
   db,
   update,
+  user,
   onClose,
   onCreated,
 }: {
   db: DB;
   update: (fn: (d: DB) => void) => void;
+  user: User;
   onClose: () => void;
   onCreated: (o: ServiceOrder) => void;
 }) {
@@ -190,6 +205,14 @@ function OrderForm({
   const [labor, setLabor] = useState(0);
   const [error, setError] = useState('');
 
+  // Esc fecha o modal
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     let cid = customerId;
@@ -204,6 +227,7 @@ function OrderForm({
       id: uid(),
       number: db.nextOrderNumber,
       customerId: cid,
+      technicianId: user.role === 'tecnico' ? user.id : '',
       deviceBrand: brand.trim(),
       deviceModel: model.trim(),
       imei: imei.trim(),
@@ -299,18 +323,29 @@ function OrderDetail({
   const [labor, setLabor] = useState(order.laborCost);
   const [discount, setDiscount] = useState(order.discount);
   const [notes, setNotes] = useState(order.internalNotes);
+  const [technicianId, setTechnicianId] = useState(order.technicianId || '');
   const [partId, setPartId] = useState('');
   const [partQty, setPartQty] = useState(1);
 
+  // Esc fecha o modal
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const customer = db.customers.find((c) => c.id === order.customerId);
-  const live: ServiceOrder = { ...order, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes };
+  const live: ServiceOrder = { ...order, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes, technicianId };
 
   function save() {
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
-      if (o) { o.diagnosis = diagnosis; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; }
+      if (o) { o.diagnosis = diagnosis; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
     });
     onChanged(live);
+    // Salvar fecha o modal (bug reportado pelo Dhiego: só fechava em "Fechar")
+    onClose();
   }
 
   function addPart() {
@@ -350,11 +385,18 @@ function OrderDetail({
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
         <h2>OS #{order.number} — {customer?.name} • {order.deviceBrand} {order.deviceModel}</h2>
         <p className="muted small">Aberta em {fmtDateTime(order.createdAt)} • Telefone: {customer?.phone || '—'} • IMEI: {order.imei || '—'} • Prioridade: {order.priority}</p>
-        <div className="grid-2">
+        <div className="grid-3">
           <div className="field">
             <label>Status</label>
             <select value={order.status} onChange={(e) => onStatusChange(e.target.value as OrderStatus)}>
               {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label>Técnico responsável</label>
+            <select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)}>
+              <option value="">Não atribuído</option>
+              {db.users.filter((u) => u.role === 'tecnico' || u.role === 'admin').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
           </div>
           <div className="field"><label>Previsão</label><input type="date" value={order.expectedDate} onChange={(e) => { const v = e.target.value; update((d) => { const o = d.orders.find((x) => x.id === order.id); if (o) o.expectedDate = v; }); onChanged({ ...live, expectedDate: v }); }} /></div>
@@ -393,9 +435,9 @@ function OrderDetail({
           <p className="small"><a href={whatsappLink(customer.phone, buildNotificationMessage(db.settings, live, customer.name, live.status))} target="_blank" rel="noreferrer">Abrir WhatsApp do cliente com a mensagem do status atual</a></p>
         )}
         <div className="actions">
-          <button className="btn ghost" onClick={onClose}>Fechar</button>
+          <button className="btn ghost" onClick={onClose}>Fechar sem salvar</button>
           <button className="btn secondary" onClick={onPrint}>Imprimir OS</button>
-          <button className="btn" onClick={save}>Salvar alterações</button>
+          <button className="btn" onClick={save}>Salvar e fechar</button>
         </div>
         <p className="muted small">Quem pode editar: técnico e admin. {user.role === 'caixa' ? 'Você está no perfil caixa: a edição de diagnóstico é feita pelo técnico.' : ''}</p>
       </div>

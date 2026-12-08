@@ -19,6 +19,7 @@ export default function Notifications({
   const [address, setAddress] = useState(db.settings.address);
   const [phone, setPhone] = useState(db.settings.phone);
   const [warranty, setWarranty] = useState(db.settings.warrantyMonths);
+  const [commission, setCommission] = useState(db.settings.commissionPercent ?? 20);
   const [templates, setTemplates] = useState<Record<string, string>>(db.settings.templates);
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'caixa' | 'tecnico'>('caixa');
@@ -32,9 +33,40 @@ export default function Notifications({
       d.settings.address = address;
       d.settings.phone = phone;
       d.settings.warrantyMonths = warranty;
+      d.settings.commissionPercent = commission;
       d.settings.templates = templates;
     });
     alert('Dados da loja e modelos salvos.');
+  }
+
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kactus-pdv-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function importBackup(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!parsed || !parsed.users || !parsed.settings) throw new Error('formato inválido');
+        if (!confirm('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?')) return;
+        update((d) => {
+          const keep = d;
+          Object.assign(keep, parsed);
+        });
+        alert('Backup importado. A página vai recarregar.');
+        window.location.reload();
+      } catch {
+        alert('Arquivo de backup inválido.');
+      }
+    };
+    reader.readAsText(file);
   }
 
   function addUser(e: React.FormEvent) {
@@ -117,7 +149,23 @@ export default function Notifications({
             <div className="field"><label>WhatsApp da loja</label><input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
             <div className="field"><label>Garantia padrão (meses)</label><input type="number" min={0} value={warranty} onChange={(e) => setWarranty(Number(e.target.value))} /></div>
           </div>
+          <div className="field"><label>Comissão do técnico (% da mão de obra das OS pagas e entregues)</label><input type="number" min={0} max={100} value={commission} onChange={(e) => setCommission(Number(e.target.value))} /></div>
           <button className="btn" onClick={saveSettings}>Salvar dados da loja</button>
+        </div>
+      )}
+
+      {tab === 'loja' && (
+        <div className="panel">
+          <h2>Backup dos dados</h2>
+          <p className="muted">Os dados ficam salvos só neste navegador. Faça backup regularmente e guarde o arquivo em outro lugar (pendrive, Drive, outro PC).</p>
+          <div className="toolbar">
+            <button className="btn secondary" onClick={exportBackup}>Exportar backup (JSON)</button>
+            <label className="btn secondary" style={{ cursor: 'pointer' }}>
+              Importar backup
+              <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = ''; }} />
+            </label>
+          </div>
+          <p className="muted small">{db.orders.length} OS • {db.sales.length} venda(s) • {db.customers.length} cliente(s) • {db.products.length} produto(s) neste aparelho.</p>
         </div>
       )}
 

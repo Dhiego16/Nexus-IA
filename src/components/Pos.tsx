@@ -19,7 +19,6 @@ export default function Pos({
   const [received, setReceived] = useState(0);
   const [customName, setCustomName] = useState('');
   const [customPrice, setCustomPrice] = useState(0);
-  const [chargeOrderId, setChargeOrderId] = useState('');
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
   const [printSale, setPrintSale] = useState<Sale | null>(null);
@@ -47,7 +46,7 @@ export default function Pos({
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, discount, payment, received, chargeOrderId]);
+  }, [cart, discount, payment, received]);
 
   function addProduct(productId: string) {
     const p = db.products.find((x) => x.id === productId);
@@ -75,8 +74,8 @@ export default function Pos({
     setCustomPrice(0);
   }
 
-  function chargeOrder() {
-    const o = db.orders.find((x) => x.id === chargeOrderId);
+  function chargeOrder(orderId: string) {
+    const o = db.orders.find((x) => x.id === orderId);
     if (!o) return;
     const customer = db.customers.find((c) => c.id === o.customerId);
     const items: SaleItem[] = [
@@ -85,7 +84,6 @@ export default function Pos({
     ];
     setCart(items);
     setDiscount(o.discount);
-    setChargeOrderId('');
     alert(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
   }
 
@@ -137,16 +135,20 @@ export default function Pos({
 
       <div className="panel">
         <h2>Cobrar OS pronta</h2>
-        <div className="toolbar">
-          <select value={chargeOrderId} onChange={(e) => setChargeOrderId(e.target.value)}>
-            <option value="">Escolher OS pronta não paga…</option>
-            {readyOrders.map((o) => (
-              <option key={o.id} value={o.id}>OS #{o.number} — {o.deviceBrand} {o.deviceModel} — {brl(orderTotal(o))}</option>
-            ))}
-          </select>
-          <button className="btn secondary" disabled={!chargeOrderId} onClick={chargeOrder}>Carregar no carrinho</button>
-          <span className="muted small">{readyOrders.length === 0 ? 'Nenhuma OS pronta aguardando pagamento.' : `${readyOrders.length} OS pronta(s) aguardando pagamento.`}</span>
-        </div>
+        {readyOrders.length === 0 ? (
+          <p className="muted">Nenhuma OS pronta aguardando pagamento.</p>
+        ) : (
+          <div className="toolbar">
+            {readyOrders.map((o) => {
+              const customer = db.customers.find((c) => c.id === o.customerId);
+              return (
+                <button key={o.id} className="btn secondary" onClick={() => chargeOrder(o.id)}>
+                  Carregar OS #{o.number} — {o.deviceBrand} {o.deviceModel} ({customer?.name || ''}) — {brl(orderTotal(o))}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="pos-layout">

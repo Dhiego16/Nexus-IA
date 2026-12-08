@@ -165,6 +165,16 @@ a { color: var(--blue); }
   min-width: 220px;
 }
 .toolbar .spacer { flex: 1; }
+.table-wrap { overflow-x: auto; }
+.table-wrap table.data { min-width: 640px; }
+.alert-red {
+  background: #fee2e2;
+  border: 1px solid #fca5a5;
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  color: #7f1d1d;
+}
 table.data { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 table.data th {
   text-align: left;
