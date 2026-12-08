@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DB } from '../types';
-import { brl, fmtDateTime, orderCommission, uid } from '../store';
+import { brl, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, todayISO, topDefects, topProductsByMargin, uid } from '../store';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Dashboard({
@@ -23,8 +23,23 @@ export default function Dashboard({
   const expensesMonth = db.expenses.filter((e) => e.createdAt.slice(0, 7) === month);
   const totalToday = salesToday.reduce((s, x) => s + x.total, 0);
   const totalMonth = salesMonth.reduce((s, x) => s + x.total, 0);
-  const expToday = expensesToday.reduce((s, x) => s + x.amount, 0);
-  const expMonth = expensesMonth.reduce((s, x) => s + x.amount, 0);
+  // Saídas = despesa + sangria. Suprimento é entrada (não é saída).
+  const outToday = expensesToday.filter((e) => e.kind !== 'suprimento').reduce((s, x) => s + x.amount, 0);
+  const outMonth = expensesMonth.filter((e) => e.kind !== 'suprimento').reduce((s, x) => s + x.amount, 0);
+  const supMonth = expensesMonth.filter((e) => e.kind === 'suprimento').reduce((s, x) => s + x.amount, 0);
+  const expToday = outToday;
+  const expMonth = outMonth;
+  const profitMonth = monthProfit(totalMonth, expensesMonth);
+
+  // OS prontas aguardando retirada há mais de 2 dias (ou com previsão vencida)
+  const staleReady = db.orders
+    .filter((o) => o.status === 'Pronto')
+    .map((o) => ({ order: o, days: daysSince(o.expectedDate) }))
+    .filter((x) => x.days > 2)
+    .sort((a, b) => b.days - a.days);
+
+  const topServices = useMemo(() => topDefects(db.orders).slice(0, 5), [db.orders]);
+  const topMargins = useMemo(() => topProductsByMargin(db.sales, db.products).slice(0, 5), [db.sales, db.products]);
   const openOrders = db.orders.filter((o) => o.status !== 'Entregue').length;
   const readyOrders = db.orders.filter((o) => o.status === 'Pronto').length;
   const lowStock = db.products.filter((p) => p.stock <= p.minStock);
@@ -70,6 +85,17 @@ export default function Dashboard({
     setExpenseDesc(''); setExpenseAmount(0);
   }
 
+  function exportDayCsv() {
+    const csv = dayReportCsv(today, salesToday, expensesToday);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kactus-relatorio-${today}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div>
       <h1>Painel do dono</h1>
@@ -80,11 +106,24 @@ export default function Dashboard({
           {lowStock.map((p) => `${p.name} (${p.stock})`).join(', ')}. Repor antes de ficar sem peça.
         </div>
       )}
+      {staleReady.length > 0 && (
+        <div className="alert-red" style={{ background: '#fef3c7', borderColor: '#f59e0b' }}>
+          <strong>OS pronta há dias sem retirar:</strong>{' '}
+          {staleReady.map(({ order, days }) => {
+            const c = db.customers.find((x) => x.id === order.customerId);
+            return `OS #${order.number} — ${c?.name || 'cliente'} (${order.deviceBrand} ${order.deviceModel}), há ${days} dia(s)`;
+          }).join(' • ')}. Vale ligar ou mandar o aviso de WhatsApp de novo.
+        </div>
+      )}
       <div className="cards">
         <div className="card"><div className="label">Vendas hoje</div><div className="value">{brl(totalToday)}</div><div className="detail">{salesToday.length} venda(s) • saídas {brl(expToday)}</div></div>
         <div className="card"><div className="label">Vendas no mês</div><div className="value">{brl(totalMonth)}</div><div className="detail">{salesMonth.length} venda(s) • saídas {brl(expMonth)}</div></div>
         <div className="card"><div className="label">OS em aberto</div><div className="value">{openOrders}</div><div className="detail">{readyOrders} pronta(s) para retirar</div></div>
-        <div className="card"><div className="label">Lucro do mês (vendas − saídas)</div><div className="value">{brl(totalMonth - expMonth)}</div><div className="detail">{db.customers.length} cliente(s) • {db.products.length} produto(s)</div></div>
+        <div className="card"><div className="label">Lucro do mês (vendas + suprimento − saídas)</div><div className="value">{brl(profitMonth)}</div><div className="detail">{db.customers.length} cliente(s) • {db.products.length} produto(s){supMonth > 0 ? ` • suprimento ${brl(supMonth)}` : ''}</div></div>
+      </div>
+      <div className="toolbar" style={{ marginBottom: 16 }}>
+        <span className="spacer" />
+        <button className="btn secondary" onClick={exportDayCsv}>Exportar relatório do dia (CSV)</button>
       </div>
 
       <div className="grid-2">
@@ -124,6 +163,25 @@ export default function Dashboard({
           <div key={c.name} className="cart-line"><span>{c.name} • {c.orders} OS • mão de obra {brl(c.labor)}</span><strong>{brl(c.commission)}</strong></div>
         ))}
         <p className="muted small">O percentual é editável em Avisos → Dados da loja.</p>
+      </div>
+
+      <div className="grid-2">
+        <div className="panel">
+          <h2>Serviços mais lucrativos (por defeito)</h2>
+          {topServices.length === 0 && <p className="muted">Sem OS registradas ainda.</p>}
+          {topServices.map((t) => (
+            <div key={t.defect} className="cart-line"><span>{t.defect} • {t.count} OS</span><strong>{brl(t.revenue)}</strong></div>
+          ))}
+          <p className="muted small">Receita = mão de obra + peças − desconto da OS.</p>
+        </div>
+        <div className="panel">
+          <h2>Produtos com maior margem vendida</h2>
+          {topMargins.length === 0 && <p className="muted">Sem vendas de produtos ainda.</p>}
+          {topMargins.map((t) => (
+            <div key={t.name} className="cart-line"><span>{t.name} • {t.qty} vendido(s)</span><strong>{brl(t.margin)}</strong></div>
+          ))}
+          <p className="muted small">Margem = (preço − custo) × quantidade vendida.</p>
+        </div>
       </div>
 
       <div className="panel" style={{ padding: 0 }}>

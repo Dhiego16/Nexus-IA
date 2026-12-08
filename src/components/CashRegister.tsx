@@ -15,7 +15,8 @@ export default function CashRegister({
   const [moveDesc, setMoveDesc] = useState('');
   const [moveAmount, setMoveAmount] = useState(0);
   const [moveKind, setMoveKind] = useState<'sangria' | 'suprimento'>('sangria');
-  const [counted, setCounted] = useState(0);
+  // null = ainda não digitado: fechar sem contar não pode passar em silêncio
+  const [counted, setCounted] = useState<number | null>(null);
 
   const openSession = [...db.cashSessions].reverse().find((s) => !s.closedAt) || null;
 
@@ -69,13 +70,14 @@ export default function CashRegister({
   function closeCash(e: React.FormEvent) {
     e.preventDefault();
     if (!openSession) return;
+    if (counted === null) { alert('Conte o dinheiro do caixa e digite o valor contado antes de fechar.'); return; }
     const diff = counted - expected;
     if (!confirm(`Fechar o caixa com ${brl(counted)} contado? Saldo esperado: ${brl(expected)} (diferença: ${brl(diff)}).`)) return;
     update((d) => {
       const s = d.cashSessions.find((x) => x.id === openSession.id);
       if (s) { s.closedAt = new Date().toISOString(); s.closingBalance = counted; s.closedBy = user.name; }
     });
-    setCounted(0);
+    setCounted(null);
   }
 
   return (
@@ -127,8 +129,8 @@ export default function CashRegister({
             <div className="panel">
               <h2>Fechar caixa</h2>
               <form onSubmit={closeCash}>
-                <div className="field"><label>Valor contado no caixa (R$)</label><input type="number" min={0} step="0.01" value={counted || ''} onChange={(e) => setCounted(Number(e.target.value))} /></div>
-                <p className="small">Saldo esperado: <strong>{brl(expected)}</strong>{counted > 0 && <> • Diferença: <strong>{brl(counted - expected)}</strong></>}</p>
+                <div className="field"><label>Valor contado no caixa (R$)</label><input type="number" min={0} step="0.01" value={counted ?? ''} onChange={(e) => setCounted(e.target.value === '' ? null : Number(e.target.value))} placeholder="Conte o dinheiro antes de fechar" /></div>
+                <p className="small">Saldo esperado: <strong>{brl(expected)}</strong>{counted !== null && <> • Diferença: <strong>{brl(counted - expected)}</strong></>}</p>
                 <button className="btn" type="submit">Fechar caixa</button>
               </form>
             </div>

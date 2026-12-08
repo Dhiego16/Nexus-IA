@@ -16,10 +16,15 @@ export default function Orders({
   db,
   update,
   user,
+  prefillCustomerId,
+  onPrefillConsumed,
 }: {
   db: DB;
   update: (fn: (d: DB) => void) => void;
   user: User;
+  /** Cliente pré-selecionado (ex.: "Nova OS" a partir da tela de Clientes). */
+  prefillCustomerId?: string | null;
+  onPrefillConsumed?: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('todos');
@@ -55,7 +60,7 @@ export default function Orders({
         if (!q) return true;
         return (
           String(o.number).includes(q) ||
-          customerName(o.id ? o.customerId : '').toLowerCase().includes(q) ||
+          customerName(o.customerId).toLowerCase().includes(q) ||
           `${o.deviceBrand} ${o.deviceModel}`.toLowerCase().includes(q) ||
           o.defect.toLowerCase().includes(q)
         );
@@ -82,12 +87,25 @@ export default function Orders({
     });
   }
 
+  // Abrir o formulário de nova OS já com o cliente pré-selecionado (vindo de Clientes)
+  useEffect(() => {
+    if (prefillCustomerId) {
+      setShowForm(true);
+      onPrefillConsumed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillCustomerId]);
+
   function saveOrderStatus(order: ServiceOrder, status: OrderStatus) {
+    const deliveredAt = status === 'Entregue' ? todayISO() : order.deliveredAt || '';
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
-      if (o) o.status = status;
+      if (o) {
+        o.status = status;
+        if (status === 'Entregue' && !o.deliveredAt) o.deliveredAt = todayISO();
+      }
     });
-    const updated = { ...order, status };
+    const updated = { ...order, status, deliveredAt };
     setSelected(updated);
     notify(updated, status);
   }
@@ -140,7 +158,7 @@ export default function Orders({
         </div>
       </div>
 
-      {showForm && <OrderForm db={db} update={update} user={user} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
+      {showForm && <OrderForm db={db} update={update} user={user} initialCustomerId={prefillCustomerId || undefined} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
       {selected && (
         <OrderDetail
           key={selected.id}
@@ -183,16 +201,22 @@ function OrderForm({
   db,
   update,
   user,
+  initialCustomerId,
   onClose,
   onCreated,
 }: {
   db: DB;
   update: (fn: (d: DB) => void) => void;
   user: User;
+  initialCustomerId?: string;
   onClose: () => void;
   onCreated: (o: ServiceOrder) => void;
 }) {
-  const [customerId, setCustomerId] = useState(db.customers[0]?.id || '');
+  const [customerId, setCustomerId] = useState(
+    initialCustomerId && db.customers.some((c) => c.id === initialCustomerId)
+      ? initialCustomerId
+      : db.customers[0]?.id || '',
+  );
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [brand, setBrand] = useState('');
@@ -245,6 +269,7 @@ function OrderForm({
       paymentMethod: '',
       internalNotes: '',
       createdAt: new Date().toISOString(),
+      deliveredAt: '',
     };
     update((d) => { d.orders.push(order); d.nextOrderNumber += 1; });
     onCreated(order);

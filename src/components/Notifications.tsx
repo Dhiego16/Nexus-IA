@@ -172,7 +172,7 @@ export default function Notifications({
       {tab === 'equipe' && (
         <div className="panel">
           <h2>Equipe</h2>
-          <p className="muted">PIN inicial de todos os perfis: <strong>1234</strong>. Troque o PIN de cada pessoa aqui. {user.role !== 'admin' && 'Somente o dono (admin) pode gerenciar a equipe.'}</p>
+          <p className="muted">{db.users.some((u) => u.pin === '1234') ? <>PIN inicial de alguns perfis ainda é <strong>1234</strong>. Troque o PIN de cada pessoa aqui.</> : <>Todos os PINs já foram trocados do inicial. Troque o PIN de cada pessoa aqui quando precisar.</>} {user.role !== 'admin' && 'Somente o dono (admin) pode gerenciar a equipe.'}</p>
           <table className="data">
             <thead><tr><th>Nome</th><th>Perfil</th><th>PIN</th><th></th></tr></thead>
             <tbody>

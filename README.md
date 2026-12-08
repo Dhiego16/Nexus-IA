@@ -16,7 +16,9 @@ garantia padrão de 3 meses).
   por técnico. Técnico responsável atribuído em cada OS.
 - **PDV de caixa:** grade de produtos, item avulso, cobrança direta de OS pronta (marca
   a OS como paga e entregue — as OS prontas aparecem como botões "Carregar OS #…"),
-  Pix / dinheiro com troco / cartões, desconto e baixa de estoque.
+  Pix / dinheiro com troco / cartões, desconto e baixa de estoque. Cobrar uma OS
+  acrescenta os itens ao carrinho (não substitui o que já estava lá) e as peças da OS
+  não têm a baixa de estoque repetida — a baixa já foi feita quando entraram na OS.
   Atalhos: `/` busca produto, `Ctrl+Enter` fecha a venda.
 - **Caixa do dia:** abertura com fundo de caixa, sangria e suprimento, saldo esperado
   (abertura + vendas + suprimento − despesas − sangrias) e fechamento com valor
@@ -26,7 +28,9 @@ garantia padrão de 3 meses).
 - **Backup:** exportar e importar todos os dados em JSON (Avisos → Dados da loja).
   Recomendado com frequência, pois os dados vivem só no navegador deste PC.
 - **Estoque:** peças e acessórios com custo, preço, entrada/saída manual e alerta de
-  estoque baixo.
+  estoque baixo. Não dá para excluir um produto já usado numa OS.
+- **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio. Não dá para excluir um produto já usado numa OS.
+- **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio.
 - **Clientes:** cadastro com histórico de OS e WhatsApp.
 - **Painel do dono:** vendas de hoje e do mês, saídas de caixa, gráfico de 7 dias,
   vendas por forma de pagamento e reimpressão de cupons.

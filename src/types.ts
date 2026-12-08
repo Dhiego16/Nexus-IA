@@ -53,6 +53,8 @@ export interface ServiceOrder {
   paymentMethod: string;
   internalNotes: string;
   createdAt: string;
+  /** Data em que a OS foi entregue ao cliente (ISO, '' enquanto não entregue). */
+  deliveredAt: string;
 }
 
 export interface Customer {

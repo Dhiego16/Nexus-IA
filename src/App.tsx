@@ -31,6 +31,9 @@ export default function App() {
   const [selectedUserId, setSelectedUserId] = useState('');
   const [pin, setPin] = useState('');
   const [loginError, setLoginError] = useState('');
+  // Cliente pré-selecionado para a próxima OS (botão "Nova OS" em Clientes)
+  const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | null>(null);
+  const anyDefaultPin = db.users.some((u) => u.pin === '1234');
 
   useEffect(() => {
     if (db.users.length > 0 && !selectedUserId) setSelectedUserId(db.users[0].id);
@@ -103,7 +106,9 @@ export default function App() {
             {loginError && <p className="error">{loginError}</p>}
             <button className="btn block" type="submit">Entrar</button>
           </form>
-          <p className="muted small" style={{ marginTop: 14 }}>PIN inicial de todos os perfis: <strong>1234</strong> (trocável em Avisos → Equipe).</p>
+          {anyDefaultPin && (
+            <p className="muted small" style={{ marginTop: 14 }}>PIN inicial de alguns perfis ainda é <strong>1234</strong> — troque em Avisos → Equipe.</p>
+          )}
           <div className="notice">
             <strong>Versão Vercel:</strong> os dados ficam salvos neste navegador/aparelho (localStorage) e não sincronizam entre o caixa e o técnico em aparelhos diferentes. A sincronização multi-aparelho vem numa fase 2, com backend.
           </div>
@@ -145,11 +150,11 @@ export default function App() {
       </aside>
       <main className="main">
         {tab === 'dashboard' && <Dashboard db={db} update={update} />}
-        {tab === 'orders' && <Orders db={db} update={update} user={user} />}
+        {tab === 'orders' && <Orders db={db} update={update} user={user} prefillCustomerId={newOrderCustomerId} onPrefillConsumed={() => setNewOrderCustomerId(null)} />}
         {tab === 'pos' && <Pos db={db} update={update} user={user} />}
         {tab === 'cash' && <CashRegister db={db} update={update} user={user} />}
         {tab === 'stock' && <Stock db={db} update={update} />}
-        {tab === 'customers' && <Customers db={db} update={update} />}
+        {tab === 'customers' && <Customers db={db} update={update} onNewOrder={(id) => { setNewOrderCustomerId(id); setTab('orders'); }} />}
         {tab === 'notices' && <Notifications db={db} update={update} user={user} />}
       </main>
     </div>

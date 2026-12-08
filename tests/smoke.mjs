@@ -75,4 +75,68 @@ assert.equal(expected, 300);
 // 8. Template de "Entregue" cita a garantia de 3 meses
 assert.match(settings.templates['Entregue'], /3 meses/);
 
-console.log('OK — 8 grupos de asserções passaram.');
+// 9. phoneMatches: completo, últimos 8 dígitos, vazio e curto nunca conferem
+assert.equal(store.phoneMatches('(62) 99128-2841', '(62) 99128-2841'), true);
+assert.equal(store.phoneMatches('(62) 99128-2841', '991282841'), true);
+assert.equal(store.phoneMatches('(62) 99128-2841', '91282841'), true);
+assert.equal(store.phoneMatches('(62) 99128-2841', ''), false);
+assert.equal(store.phoneMatches('(62) 99128-2841', '1234'), false);
+assert.equal(store.phoneMatches('(62) 99128-2841', '(62) 99999-9999'), false);
+
+// 10. Lucro do mês: vendas 1000 + suprimento 100 − despesa 200 − sangria 50 = 850
+assert.equal(store.monthProfit(1000, [
+  { amount: 200, kind: 'despesa' },
+  { amount: 50, kind: 'sangria' },
+  { amount: 100, kind: 'suprimento' },
+]), 850);
+
+// 11. Serviços mais lucrativos: ordena por receita
+const top = store.topDefects([
+  { defect: 'Tela quebrada', laborCost: 100, parts: [], discount: 0 },
+  { defect: 'Tela quebrada', laborCost: 100, parts: [], discount: 0 },
+  { defect: 'Bateria viciada', laborCost: 80, parts: [], discount: 0 },
+]);
+assert.equal(top[0].defect, 'Tela quebrada');
+assert.equal(top[0].count, 2);
+assert.equal(top[0].revenue, 200);
+assert.equal(top[1].revenue, 80);
+
+// 12. Produtos com maior margem: (preço − custo) × qtd
+const topM = store.topProductsByMargin(
+  [{ items: [{ productId: 'p1', price: 20, qty: 3 }, { productId: 'p2', price: 100, qty: 1 }] }],
+  [{ id: 'p1', name: 'Película', cost: 8 }, { id: 'p2', name: 'Tela', cost: 90 }],
+);
+assert.equal(topM[0].name, 'Película');
+assert.equal(topM[0].margin, 36);
+assert.equal(topM[1].margin, 10);
+
+// 13. Relatório do dia em CSV: cabeçalhos e totais
+const csv = store.dayReportCsv('2026-12-08',
+  [{ number: 5001, total: 20, paymentMethod: 'Pix', createdAt: '2026-12-08T10:00:00', items: [{ name: 'Película', qty: 1 }] }],
+  [{ description: 'Compra', amount: 50, kind: 'despesa', createdAt: '2026-12-08T09:00:00' }]);
+assert.match(csv, /Relatório do dia;2026-12-08/);
+assert.match(csv, /#5001/);
+assert.match(csv, /20,00/);
+
+// 14. Fim da garantia: entrega 08/12/2026 + 3 meses = 08/03/2027
+assert.equal(store.warrantyEndDate('2026-12-08', 3), '2027-03-08');
+assert.equal(store.warrantyEndDate('', 3), '');
+
+// 15. daysSince: hoje = 0, há 5 dias = 5
+assert.equal(store.daysSince(new Date().toISOString().slice(0, 10)), 0);
+const fiveAgo = new Date();
+fiveAgo.setDate(fiveAgo.getDate() - 5);
+assert.equal(store.daysSince(fiveAgo.toISOString().slice(0, 10)), 5);
+
+// 16. Migração: OS antiga sem deliveredAt ganha '' sem perder dados
+const legacy = store.seedDB();
+legacy.orders.push({
+  id: 'o9', number: 1001, customerId: 'c1', deviceBrand: 'Samsung', deviceModel: 'A14',
+  imei: '', devicePassword: '', defect: 'Tela', diagnosis: '', serviceDone: '',
+  priority: 'Normal', status: 'Pronto', expectedDate: '2026-12-08', laborCost: 50,
+  discount: 0, parts: [], paid: false, paymentMethod: '', internalNotes: '', createdAt: new Date().toISOString(),
+});
+store.saveDB(legacy);
+assert.equal(store.loadDB().orders[0].deliveredAt, '');
+
+console.log('OK — 16 grupos de asserções passaram.');

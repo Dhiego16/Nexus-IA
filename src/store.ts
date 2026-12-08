@@ -63,7 +63,11 @@ export function loadDB(): DB {
         merged.settings = { ...base.settings, ...parsed.settings };
         merged.cashSessions = parsed.cashSessions || [];
         merged.expenses = (parsed.expenses || []).map((e) => ({ ...e, kind: e.kind || 'despesa' }));
-        merged.orders = (parsed.orders || []).map((o) => ({ ...o, technicianId: o.technicianId || '' }));
+        merged.orders = (parsed.orders || []).map((o) => ({
+          ...o,
+          technicianId: o.technicianId || '',
+          deliveredAt: (o as { deliveredAt?: string }).deliveredAt || '',
+        }));
         return merged;
       }
     }
@@ -145,6 +149,106 @@ export function whatsappLink(phone: string, message: string): string {
 
 export function orderTotal(o: { laborCost: number; parts: { price: number; qty: number }[]; discount: number }): number {
   return Math.max(0, o.laborCost + o.parts.reduce((s, p) => s + p.price * p.qty, 0) - o.discount);
+}
+
+/** Confere o telefone da consulta pública: exige pelo menos 8 dígitos e
+ * aceita o número completo ou só os últimos 8. Telefone vazio NUNCA confere
+ * (antes, endsWith('') devolvia true e a consulta passava sem telefone). */
+export function phoneMatches(customerPhone: string, inputPhone: string): boolean {
+  const cust = (customerPhone || '').replace(/\D/g, '');
+  const input = (inputPhone || '').replace(/\D/g, '');
+  if (!cust || input.length < 8) return false;
+  if (cust === input) return true;
+  return cust.endsWith(input.slice(-8)) || input.endsWith(cust.slice(-8));
+}
+
+/** Dias completos desde uma data ISO (00:00) até hoje. */
+export function daysSince(iso: string): number {
+  if (!iso) return 0;
+  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  return Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86400000));
+}
+
+/** Data final da garantia: meses a somar a partir da entrega (ISO). */
+export function warrantyEndDate(startISO: string, months: number): string {
+  if (!startISO) return '';
+  const d = new Date(startISO.length === 10 ? startISO + 'T12:00:00' : startISO);
+  d.setMonth(d.getMonth() + Math.max(0, months));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Lucro do mês: vendas + suprimento − despesa − sangria.
+ * Suprimento é entrada de dinheiro, não saída (antes era subtraído). */
+export function monthProfit(
+  salesTotal: number,
+  expenses: { amount: number; kind: string }[],
+): number {
+  let out = 0;
+  let inflow = 0;
+  for (const e of expenses) {
+    if (e.kind === 'suprimento') inflow += e.amount;
+    else out += e.amount;
+  }
+  return salesTotal + inflow - out;
+}
+
+/** Defeitos/serviços mais frequentes e lucrativos (topo por receita). */
+export function topDefects(
+  orders: { defect: string; laborCost: number; parts: { price: number; qty: number }[]; discount: number }[],
+): { defect: string; count: number; revenue: number }[] {
+  const map = new Map<string, { count: number; revenue: number }>();
+  for (const o of orders) {
+    const key = (o.defect || 'Sem defeito informado').trim();
+    const cur = map.get(key) || { count: 0, revenue: 0 };
+    cur.count += 1;
+    cur.revenue += orderTotal(o);
+    map.set(key, cur);
+  }
+  return [...map.entries()]
+    .map(([defect, v]) => ({ defect, ...v }))
+    .sort((a, b) => b.revenue - a.revenue);
+}
+
+/** Produtos com maior margem total vendida (margem unitária × qtd. vendida). */
+export function topProductsByMargin(
+  sales: { items: { productId: string | null; price: number; qty: number }[] }[],
+  products: { id: string; name: string; cost: number }[],
+): { name: string; qty: number; margin: number }[] {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const map = new Map<string, { name: string; qty: number; margin: number }>();
+  for (const s of sales) {
+    for (const it of s.items) {
+      if (!it.productId) continue;
+      const p = byId.get(it.productId);
+      if (!p) continue;
+      const cur = map.get(p.id) || { name: p.name, qty: 0, margin: 0 };
+      cur.qty += it.qty;
+      cur.margin += (it.price - p.cost) * it.qty;
+      map.set(p.id, cur);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.margin - a.margin);
+}
+
+/** Relatório do dia em CSV (vendas + saídas) para exportar. */
+export function dayReportCsv(
+  dateISO: string,
+  sales: { number: number; total: number; paymentMethod: string; createdAt: string; items: { name: string; qty: number }[] }[],
+  expenses: { description: string; amount: number; kind: string; createdAt: string }[],
+): string {
+  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [`Relatório do dia;${dateISO}`, '', 'Vendas', 'Venda;Itens;Pagamento;Total'];
+  for (const s of sales) {
+    lines.push([`#${s.number}`, s.items.map((i) => `${i.qty}x ${i.name}`).join(', '), s.paymentMethod, s.total.toFixed(2).replace('.', ',')].map(esc).join(';'));
+  }
+  lines.push(`Total de vendas;;;"${sales.reduce((a, s) => a + s.total, 0).toFixed(2).replace('.', ',')}"`);
+  lines.push('', 'Saídas', 'Descrição;Tipo;Valor');
+  for (const e of expenses) {
+    lines.push([e.description, e.kind, e.amount.toFixed(2).replace('.', ',')].map(esc).join(';'));
+  }
+  return lines.join('\n');
 }
 
 export function roleLabel(role: string): string {

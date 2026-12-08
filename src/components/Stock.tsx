@@ -83,7 +83,11 @@ export default function Stock({
                 <td className="num">{brl(p.price - p.cost)}</td>
                 <td className="num">{p.stock <= p.minStock ? <span className="pill red">{p.stock} — baixo</span> : p.stock}</td>
                 <td className="num">{p.minStock}</td>
-                <td><button className="link-btn" onClick={() => update((d) => { d.products = d.products.filter((x) => x.id !== p.id); })}>Excluir</button></td>
+                <td><button className="link-btn" onClick={() => {
+                  const inUse = db.orders.some((o) => o.parts.some((x) => x.productId === p.id));
+                  if (inUse) { alert(`Não dá para excluir ${p.name}: ela já foi usada numa OS. Zere o estoque se não quiser mais vender.`); return; }
+                  if (confirm(`Excluir ${p.name} do estoque?`)) update((d) => { d.products = d.products.filter((x) => x.id !== p.id); });
+                }}>Excluir</button></td>
               </tr>
             ))}
             {filtered.length === 0 && <tr><td colSpan={8}><div className="empty">Nenhum produto. Cadastre peças e acessórios para vender e usar nas OS.</div></td></tr>}

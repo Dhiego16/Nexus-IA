@@ -77,13 +77,21 @@ export default function Pos({
   function chargeOrder(orderId: string) {
     const o = db.orders.find((x) => x.id === orderId);
     if (!o) return;
+    if (cart.some((i) => i.name.startsWith(`OS #${o.number} `))) {
+      alert(`A OS #${o.number} já está no carrinho.`);
+      return;
+    }
     const customer = db.customers.find((c) => c.id === o.customerId);
+    // As peças da OS já tiveram baixa de estoque quando entraram na OS:
+    // por isso entram no carrinho com productId null, para a venda NÃO
+    // baixar o estoque uma segunda vez.
     const items: SaleItem[] = [
       { productId: null, name: `OS #${o.number} — ${o.deviceBrand} ${o.deviceModel} (mão de obra)`, price: o.laborCost, qty: 1 },
-      ...o.parts.map((p) => ({ productId: p.productId, name: p.name, price: p.price, qty: p.qty })),
+      ...o.parts.map((p) => ({ productId: null, name: `${p.name} (peça da OS #${o.number})`, price: p.price, qty: p.qty })),
     ];
-    setCart(items);
-    setDiscount(o.discount);
+    // Acrescenta ao carrinho em vez de substituir: o que já estava lá não se perde.
+    setCart((c) => [...c, ...items]);
+    setDiscount((d) => d + o.discount);
     alert(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
   }
 
@@ -118,7 +126,12 @@ export default function Pos({
       }
       if (osNumber) {
         const o = d.orders.find((x) => x.number === osNumber);
-        if (o) { o.paid = true; o.paymentMethod = payment; o.status = 'Entregue'; }
+        if (o) {
+          o.paid = true;
+          o.paymentMethod = payment;
+          o.status = 'Entregue';
+          if (!o.deliveredAt) o.deliveredAt = new Date().toISOString().slice(0, 10);
+        }
       }
     });
     setLastSale(sale);

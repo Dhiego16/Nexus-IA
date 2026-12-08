@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DB } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, fmtDate, orderTotal } from '../store';
+import { brl, fmtDate, orderTotal, phoneMatches, warrantyEndDate } from '../store';
 
 export default function StatusLookup({ db }: { db: DB }) {
   const [number, setNumber] = useState('');
@@ -15,13 +15,12 @@ export default function StatusLookup({ db }: { db: DB }) {
     e.preventDefault();
     setError('');
     const num = Number(number);
-    const digits = phone.replace(/\D/g, '');
+    if (!number.trim() || Number.isNaN(num)) { setError('Informe o número da OS.'); setFoundId(''); return; }
     const o = db.orders.find((x) => x.number === num);
     if (!o) { setError('OS não encontrada. Confira o número.'); setFoundId(''); return; }
     const customer = db.customers.find((c) => c.id === o.customerId);
-    const custDigits = (customer?.phone || '').replace(/\D/g, '');
-    // Aceita o telefone completo ou os últimos 8 dígitos
-    if (!customer || (custDigits !== digits && !custDigits.endsWith(digits.slice(-8)) && !digits.endsWith(custDigits.slice(-8)))) {
+    // Telefone vazio ou curto nunca confere (antes, endsWith('') deixava passar).
+    if (!customer || !phoneMatches(customer.phone, phone)) {
       setError('Telefone não confere com o cadastro desta OS.');
       setFoundId('');
       return;
@@ -59,7 +58,13 @@ export default function StatusLookup({ db }: { db: DB }) {
               })}
             </ul>
             {order.diagnosis && <p><strong>Diagnóstico:</strong> {order.diagnosis}</p>}
+            {order.serviceDone && <p><strong>Serviço realizado:</strong> {order.serviceDone}</p>}
             <p><strong>Valor:</strong> {brl(orderTotal(order))} {order.paid ? '(pago)' : '(a pagar na retirada)'}</p>
+            <p><strong>Garantia:</strong>{' '}
+              {order.status === 'Entregue' && order.deliveredAt
+                ? `${db.settings.warrantyMonths} meses a partir da entrega — válida até ${fmtDate(warrantyEndDate(order.deliveredAt, db.settings.warrantyMonths))}`
+                : `${db.settings.warrantyMonths} meses a partir da entrega do aparelho.`}
+            </p>
             <p className="muted small">Dúvidas? Fale com a loja no WhatsApp {db.settings.phone}.</p>
           </div>
         )}

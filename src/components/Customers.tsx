@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import type { DB } from '../types';
-import { brl, fmtDate, orderTotal, uid } from '../store';
+import { brl, fmtDate, orderTotal, uid, whatsappLink } from '../store';
 
 export default function Customers({
   db,
   update,
+  onNewOrder,
 }: {
   db: DB;
   update: (fn: (d: DB) => void) => void;
+  /** Abre o formulário de nova OS já com este cliente selecionado. */
+  onNewOrder?: (customerId: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -50,7 +53,7 @@ export default function Customers({
                   <td><strong>{c.name}</strong></td>
                   <td>{c.phone}</td>
                   <td>{db.orders.filter((o) => o.customerId === c.id).length}</td>
-                  <td><a href={`https://wa.me/55${c.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>WhatsApp</a></td>
+                  <td><a href={whatsappLink(c.phone, '')} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>WhatsApp</a></td>
                 </tr>
               ))}
               {filtered.length === 0 && <tr><td colSpan={4}><div className="empty">Nenhum cliente. Cadastre o primeiro.</div></td></tr>}
@@ -63,6 +66,10 @@ export default function Customers({
             <>
               <h2>{selected.name}</h2>
               <p className="muted">{selected.phone} • Cliente desde {fmtDate(selected.createdAt)}</p>
+              <div className="toolbar" style={{ marginBottom: 12 }}>
+                <button className="btn" onClick={() => onNewOrder?.(selected.id)}>+ Nova OS para este cliente</button>
+                <a className="btn secondary" href={whatsappLink(selected.phone, `Olá ${selected.name}! Aqui é da ${db.settings.shopName}.`)} target="_blank" rel="noreferrer">WhatsApp</a>
+              </div>
               <h3>Histórico de OS</h3>
               {history.length === 0 && <p className="muted">Sem ordens de serviço ainda.</p>}
               <table className="data">
