@@ -167,7 +167,7 @@ export default function Orders({
           order={selected}
           user={user}
           onClose={() => setSelected(null)}
-          onStatusChange={(s) => saveOrderStatus(selected, s)}
+          onStatusChange={(o, s) => saveOrderStatus(o, s)}
           onPrint={() => setPrintOrder(selected)}
           onChanged={(o) => setSelected(o)}
         />
@@ -339,7 +339,7 @@ function OrderDetail({
   order: ServiceOrder;
   user: User;
   onClose: () => void;
-  onStatusChange: (s: OrderStatus) => void;
+  onStatusChange: (o: ServiceOrder, s: OrderStatus) => void;
   onPrint: () => void;
   onChanged: (o: ServiceOrder) => void;
 }) {
@@ -351,6 +351,10 @@ function OrderDetail({
   const [technicianId, setTechnicianId] = useState(order.technicianId || '');
   const [partId, setPartId] = useState('');
   const [partQty, setPartQty] = useState(1);
+  // Status é local até salvar: trocar o status não gera o aviso na hora.
+  // Antes, trocar o status avisava na hora com a OS como estava ao abrir o
+  // modal (mão de obra ainda 0) e a mensagem de "Pronto" saía R$ 0,00.
+  const [status, setStatus] = useState<OrderStatus>(order.status);
 
   // Esc fecha o modal
   useEffect(() => {
@@ -361,7 +365,7 @@ function OrderDetail({
   }, []);
 
   const customer = db.customers.find((c) => c.id === order.customerId);
-  const live: ServiceOrder = { ...order, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes, technicianId };
+  const live: ServiceOrder = { ...order, status, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes, technicianId };
 
   function save() {
     update((d) => {
@@ -369,6 +373,8 @@ function OrderDetail({
       if (o) { o.diagnosis = diagnosis; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
     });
     onChanged(live);
+    // Se o status mudou, o aviso sai agora, com a OS já editada (valor final).
+    if (status !== order.status) onStatusChange(live, status);
     // Salvar fecha o modal (bug reportado pelo Dhiego: só fechava em "Fechar")
     onClose();
   }
@@ -413,7 +419,7 @@ function OrderDetail({
         <div className="grid-3">
           <div className="field">
             <label>Status</label>
-            <select value={order.status} onChange={(e) => onStatusChange(e.target.value as OrderStatus)}>
+            <select value={status} onChange={(e) => setStatus(e.target.value as OrderStatus)}>
               {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>

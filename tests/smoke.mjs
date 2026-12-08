@@ -139,4 +139,14 @@ legacy.orders.push({
 store.saveDB(legacy);
 assert.equal(store.loadDB().orders[0].deliveredAt, '');
 
-console.log('OK — 16 grupos de asserções passaram.');
+// 17. Regressão (08/12): aviso de "Pronto" com o valor da OS editada.
+// A OS #1001 foi criada com mão de obra 0 e editada para R$ 10,00 no modal;
+// o aviso saía com R$ 0,00 porque era montado com a OS de antes da edição.
+// A mensagem tem que ser montada com a OS editada (mão de obra + peças − desconto).
+const ordemAntes = { number: 1001, deviceBrand: 'Samsung', deviceModel: 'Galaxy TESTE', expectedDate: '2026-12-08', laborCost: 0, parts: [], discount: 0 };
+const ordemEditada = { ...ordemAntes, laborCost: 10 };
+assert.match(store.buildNotificationMessage(settings, ordemEditada, 'Teste', 'Pronto'), /R\$\s10,00/);
+assert.match(store.buildNotificationMessage(settings, ordemAntes, 'Teste', 'Pronto'), /R\$\s0,00/);
+assert.match(store.buildNotificationMessage(settings, { ...ordemEditada, parts: [{ price: 25, qty: 2 }], discount: 5 }, 'Teste', 'Aguard. aprovação'), /R\$\s55,00/);
+
+console.log('OK — 17 grupos de asserções passaram.');
