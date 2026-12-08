@@ -1,0 +1,134 @@
+export type Role = 'admin' | 'caixa' | 'tecnico';
+
+export interface User {
+  id: string;
+  name: string;
+  role: Role;
+  pin: string;
+}
+
+export type OrderStatus =
+  | 'Recebido'
+  | 'Em análise'
+  | 'Aguard. aprovação'
+  | 'Em reparo'
+  | 'Pronto'
+  | 'Entregue';
+
+export const ORDER_STATUSES: OrderStatus[] = [
+  'Recebido',
+  'Em análise',
+  'Aguard. aprovação',
+  'Em reparo',
+  'Pronto',
+  'Entregue',
+];
+
+export interface OrderPart {
+  productId: string;
+  name: string;
+  price: number;
+  qty: number;
+}
+
+export interface ServiceOrder {
+  id: string;
+  number: number;
+  customerId: string;
+  deviceBrand: string;
+  deviceModel: string;
+  imei: string;
+  devicePassword: string;
+  defect: string;
+  diagnosis: string;
+  serviceDone: string;
+  priority: 'Baixa' | 'Normal' | 'Alta' | 'Urgente';
+  status: OrderStatus;
+  expectedDate: string;
+  laborCost: number;
+  discount: number;
+  parts: OrderPart[];
+  paid: boolean;
+  paymentMethod: string;
+  internalNotes: string;
+  createdAt: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  createdAt: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  category: 'peca' | 'acessorio';
+  cost: number;
+  price: number;
+  stock: number;
+  minStock: number;
+}
+
+export interface SaleItem {
+  productId: string | null;
+  name: string;
+  price: number;
+  qty: number;
+}
+
+export interface Sale {
+  id: string;
+  number: number;
+  items: SaleItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  paymentMethod: string;
+  change: number;
+  orderId: string | null;
+  customerId: string | null;
+  cashier: string;
+  createdAt: string;
+}
+
+export interface Expense {
+  id: string;
+  description: string;
+  amount: number;
+  createdAt: string;
+}
+
+export type NotificationStatus = 'pendente' | 'enviado' | 'descartado';
+
+export interface Notification {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  phone: string;
+  message: string;
+  status: NotificationStatus;
+  createdAt: string;
+}
+
+export interface Settings {
+  shopName: string;
+  address: string;
+  phone: string;
+  warrantyMonths: number;
+  templates: Record<string, string>;
+}
+
+export interface DB {
+  users: User[];
+  customers: Customer[];
+  products: Product[];
+  orders: ServiceOrder[];
+  sales: Sale[];
+  expenses: Expense[];
+  notifications: Notification[];
+  settings: Settings;
+  nextOrderNumber: number;
+  nextSaleNumber: number;
+}

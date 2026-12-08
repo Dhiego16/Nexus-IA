@@ -1,0 +1,151 @@
+import { useEffect, useState } from 'react';
+import type { DB, User } from './types';
+import { loadDB, roleLabel, saveDB } from './store';
+import { LOGO_DATA_URI } from './logo';
+import Orders from './components/Orders';
+import Pos from './components/Pos';
+import Stock from './components/Stock';
+import Customers from './components/Customers';
+import Dashboard from './components/Dashboard';
+import Notifications from './components/Notifications';
+import StatusLookup from './components/StatusLookup';
+
+type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'notices';
+
+const TABS: { id: Tab; label: string; roles: string[] }[] = [
+  { id: 'dashboard', label: 'Painel do dono', roles: ['admin'] },
+  { id: 'orders', label: 'Ordens de serviço', roles: ['admin', 'caixa', 'tecnico'] },
+  { id: 'pos', label: 'PDV — Caixa', roles: ['admin', 'caixa'] },
+  { id: 'stock', label: 'Estoque', roles: ['admin', 'caixa', 'tecnico'] },
+  { id: 'customers', label: 'Clientes', roles: ['admin', 'caixa'] },
+  { id: 'notices', label: 'Avisos e configurações', roles: ['admin', 'caixa', 'tecnico'] },
+];
+
+export default function App() {
+  const [db, setDb] = useState<DB>(() => loadDB());
+  const [user, setUser] = useState<User | null>(null);
+  const [tab, setTab] = useState<Tab>('dashboard');
+  const [showLookup, setShowLookup] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [pin, setPin] = useState('');
+  const [loginError, setLoginError] = useState('');
+
+  useEffect(() => {
+    if (db.users.length > 0 && !selectedUserId) setSelectedUserId(db.users[0].id);
+  }, [db.users, selectedUserId]);
+
+  function update(fn: (d: DB) => void) {
+    setDb((prev) => {
+      const next = structuredClone(prev);
+      fn(next);
+      saveDB(next);
+      return next;
+    });
+  }
+
+  function login(e: React.FormEvent) {
+    e.preventDefault();
+    const u = db.users.find((x) => x.id === selectedUserId);
+    if (!u) return;
+    if (u.pin === pin.trim()) {
+      setUser(u);
+      setTab(u.role === 'admin' ? 'dashboard' : 'orders');
+      setLoginError('');
+      setPin('');
+    } else {
+      setLoginError('PIN incorreto. Tente novamente.');
+    }
+  }
+
+  function logout() {
+    setUser(null);
+    setPin('');
+    setShowLookup(false);
+  }
+
+  if (showLookup) {
+    return (
+      <>
+        <StatusLookup db={db} />
+        <button
+          onClick={() => setShowLookup(false)}
+          style={{ position: 'fixed', bottom: 16, left: 16, zIndex: 10 }}
+          className="btn secondary"
+        >
+          ← Voltar ao acesso da loja
+        </button>
+      </>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="center-wrap">
+        <div className="login-card">
+          <img className="logo" src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
+          <h1>{db.settings.shopName}</h1>
+          <p className="sub">{db.settings.address} • WhatsApp {db.settings.phone}</p>
+          <form onSubmit={login}>
+            <div className="field">
+              <label>Quem está acessando?</label>
+              <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)}>
+                {db.users.map((u) => (
+                  <option key={u.id} value={u.id}>{u.name} — {roleLabel(u.role)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label>PIN</label>
+              <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Digite o PIN" autoFocus />
+            </div>
+            {loginError && <p className="error">{loginError}</p>}
+            <button className="btn block" type="submit">Entrar</button>
+          </form>
+          <p className="muted small" style={{ marginTop: 14 }}>PIN inicial de todos os perfis: <strong>1234</strong> (trocável em Avisos → Equipe).</p>
+          <div className="notice">
+            <strong>Versão Vercel:</strong> os dados ficam salvos neste navegador/aparelho (localStorage) e não sincronizam entre o caixa e o técnico em aparelhos diferentes. A sincronização multi-aparelho vem numa fase 2, com backend.
+          </div>
+          <button className="link-btn" onClick={() => setShowLookup(true)}>Consultar o status do meu aparelho</button>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleTabs = TABS.filter((t) => t.roles.includes(user.role));
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <img src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
+          <div className="who">
+            <strong>{user.name}</strong> • {roleLabel(user.role)}<br />
+            <span className="muted" style={{ color: '#bfdbfe' }}>{db.settings.shopName}</span>
+          </div>
+        </div>
+        <nav>
+          {visibleTabs.map((t) => (
+            <button key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
+              {t.label}
+              {t.id === 'notices' && db.notifications.filter((n) => n.status === 'pendente').length > 0 && (
+                <span className="badge">{db.notifications.filter((n) => n.status === 'pendente').length}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="foot">
+          <button className="btn secondary block" onClick={logout}>Sair</button>
+          <p className="small" style={{ color: '#bfdbfe', margin: '10px 0 0' }}>{db.settings.address}<br />WhatsApp {db.settings.phone}</p>
+        </div>
+      </aside>
+      <main className="main">
+        {tab === 'dashboard' && <Dashboard db={db} update={update} />}
+        {tab === 'orders' && <Orders db={db} update={update} user={user} />}
+        {tab === 'pos' && <Pos db={db} update={update} user={user} />}
+        {tab === 'stock' && <Stock db={db} update={update} />}
+        {tab === 'customers' && <Customers db={db} update={update} />}
+        {tab === 'notices' && <Notifications db={db} update={update} user={user} />}
+      </main>
+    </div>
+  );
+}

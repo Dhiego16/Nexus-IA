@@ -1,0 +1,97 @@
+import { useState } from 'react';
+import type { DB } from '../types';
+import { brl, fmtDate, orderTotal, uid } from '../store';
+
+export default function Customers({
+  db,
+  update,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [selectedId, setSelectedId] = useState('');
+
+  const filtered = db.customers.filter((c) => {
+    const q = search.toLowerCase();
+    return !q || c.name.toLowerCase().includes(q) || c.phone.includes(q);
+  });
+
+  const selected = db.customers.find((c) => c.id === selectedId);
+  const history = selected ? db.orders.filter((o) => o.customerId === selected.id).sort((a, b) => b.number - a.number) : [];
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || !phone.trim()) return;
+    update((d) => { d.customers.push({ id: uid(), name: name.trim(), phone: phone.trim(), createdAt: new Date().toISOString() }); });
+    setShowForm(false); setName(''); setPhone('');
+  }
+
+  return (
+    <div>
+      <h1>Clientes</h1>
+      <p className="subtitle">Cadastro com histórico de ordens de serviço e WhatsApp.</p>
+      <div className="toolbar">
+        <input type="search" placeholder="Buscar por nome ou telefone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <span className="spacer" />
+        <button className="btn" onClick={() => setShowForm(true)}>+ Novo cliente</button>
+      </div>
+      <div className="grid-2" style={{ alignItems: 'start' }}>
+        <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+          <table className="data">
+            <thead><tr><th>Nome</th><th>Telefone</th><th>OS</th><th></th></tr></thead>
+            <tbody>
+              {filtered.map((c) => (
+                <tr key={c.id} className="clickable" onClick={() => setSelectedId(c.id)}>
+                  <td><strong>{c.name}</strong></td>
+                  <td>{c.phone}</td>
+                  <td>{db.orders.filter((o) => o.customerId === c.id).length}</td>
+                  <td><a href={`https://wa.me/55${c.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>WhatsApp</a></td>
+                </tr>
+              ))}
+              {filtered.length === 0 && <tr><td colSpan={4}><div className="empty">Nenhum cliente. Cadastre o primeiro.</div></td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <div className="panel">
+          {selected ? (
+            <>
+              <h2>{selected.name}</h2>
+              <p className="muted">{selected.phone} • Cliente desde {fmtDate(selected.createdAt)}</p>
+              <h3>Histórico de OS</h3>
+              {history.length === 0 && <p className="muted">Sem ordens de serviço ainda.</p>}
+              <table className="data">
+                <thead><tr><th>OS</th><th>Aparelho</th><th>Status</th><th className="num">Total</th></tr></thead>
+                <tbody>
+                  {history.map((o) => (
+                    <tr key={o.id}><td>#{o.number}</td><td>{o.deviceBrand} {o.deviceModel}</td><td>{o.status}</td><td className="num">{brl(orderTotal(o))}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : (
+            <p className="muted">Clique num cliente para ver o histórico de OS.</p>
+          )}
+        </div>
+      </div>
+      {showForm && (
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Novo cliente</h2>
+            <form onSubmit={submit}>
+              <div className="field"><label>Nome</label><input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></div>
+              <div className="field"><label>Telefone / WhatsApp</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(62) 99999-9999" /></div>
+              <div className="actions">
+                <button type="button" className="btn ghost" onClick={() => setShowForm(false)}>Cancelar</button>
+                <button type="submit" className="btn">Salvar cliente</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

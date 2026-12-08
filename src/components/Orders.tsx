@@ -1,0 +1,404 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { DB, OrderStatus, ServiceOrder, User } from '../types';
+import { ORDER_STATUSES } from '../types';
+import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, whatsappLink } from '../store';
+import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
+
+function statusPill(s: OrderStatus): string {
+  if (s === 'Pronto') return 'pill green';
+  if (s === 'Entregue') return 'pill gray';
+  if (s === 'Aguard. aprovação') return 'pill amber';
+  if (s === 'Em reparo') return 'pill blue';
+  return 'pill gray';
+}
+
+export default function Orders({
+  db,
+  update,
+  user,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+  user: User;
+}) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('todos');
+  const [showForm, setShowForm] = useState(false);
+  const [selected, setSelected] = useState<ServiceOrder | null>(null);
+  const [printOrder, setPrintOrder] = useState<ServiceOrder | null>(null);
+  const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
+
+  // Atalho: N abre nova OS (fora de campos de texto)
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      if (e.key.toLowerCase() === 'n' && !showForm && !selected) setShowForm(true);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [showForm, selected]);
+
+  const customerName = (id: string) => db.customers.find((c) => c.id === id)?.name || '—';
+  const customerPhone = (id: string) => db.customers.find((c) => c.id === id)?.phone || '';
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    return db.orders
+      .filter((o) => (statusFilter === 'todos' ? true : o.status === statusFilter))
+      .filter((o) => {
+        if (!q) return true;
+        return (
+          String(o.number).includes(q) ||
+          customerName(o.id ? o.customerId : '').toLowerCase().includes(q) ||
+          `${o.deviceBrand} ${o.deviceModel}`.toLowerCase().includes(q) ||
+          o.defect.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.number - a.number);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db.orders, db.customers, search, statusFilter]);
+
+  function notify(order: ServiceOrder, status: OrderStatus) {
+    const name = customerName(order.customerId);
+    const phone = customerPhone(order.customerId);
+    if (!phone) return;
+    const message = buildNotificationMessage(db.settings, order, name, status);
+    update((d) => {
+      d.notifications.unshift({
+        id: uid(),
+        orderId: order.id,
+        orderNumber: order.number,
+        phone,
+        message,
+        status: 'pendente',
+        createdAt: new Date().toISOString(),
+      });
+    });
+  }
+
+  function saveOrderStatus(order: ServiceOrder, status: OrderStatus) {
+    update((d) => {
+      const o = d.orders.find((x) => x.id === order.id);
+      if (o) o.status = status;
+    });
+    const updated = { ...order, status };
+    setSelected(updated);
+    notify(updated, status);
+  }
+
+  return (
+    <div>
+      <h1>Ordens de Serviço</h1>
+      <p className="subtitle">Fila de consertos da loja. Clique numa OS para abrir os detalhes. Atalho: <kbd>N</kbd> nova OS.</p>
+
+      <div className="toolbar">
+        <input type="search" placeholder="Buscar por nº, cliente, aparelho ou defeito…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <option value="todos">Todos os status</option>
+          {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <span className="spacer" />
+        <button className="btn" onClick={() => setShowForm(true)}>+ Nova OS <kbd>N</kbd></button>
+      </div>
+
+      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+        <table className="data">
+          <thead>
+            <tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Defeito</th><th>Status</th><th>Previsão</th><th className="num">Total</th><th>Pago</th><th>Aberta</th></tr>
+          </thead>
+          <tbody>
+            {filtered.map((o) => (
+              <tr key={o.id} className="clickable" onClick={() => setSelected(o)}>
+                <td><strong>#{o.number}</strong></td>
+                <td>{customerName(o.customerId)}</td>
+                <td>{o.deviceBrand} {o.deviceModel}</td>
+                <td>{o.defect}</td>
+                <td><span className={statusPill(o.status)}>{o.status}</span></td>
+                <td>{fmtDate(o.expectedDate)}</td>
+                <td className="num">{brl(orderTotal(o))}</td>
+                <td>{o.paid ? 'Sim' : 'Não'}</td>
+                <td>{fmtDateTime(o.createdAt)}</td>
+              </tr>
+            ))}
+            {filtered.length === 0 && (
+              <tr><td colSpan={9}><div className="empty">Nenhuma OS encontrada. Cadastre clientes e produtos e abra a primeira OS.</div></td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {showForm && <OrderForm db={db} update={update} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
+      {selected && (
+        <OrderDetail
+          db={db}
+          update={update}
+          order={selected}
+          user={user}
+          onClose={() => setSelected(null)}
+          onStatusChange={(s) => saveOrderStatus(selected, s)}
+          onPrint={() => setPrintOrder(selected)}
+          onChanged={(o) => setSelected(o)}
+        />
+      )}
+      {printOrder && (
+        <>
+          <PrintDoc format={printFormat} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} />
+          <PrintPreview title={`Imprimir OS #${printOrder.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintOrder(null)}>
+            <PrintDocPreview order={printOrder} customerName={customerName(printOrder.customerId)} />
+          </PrintPreview>
+        </>
+      )}
+    </div>
+  );
+}
+
+function PrintDocPreview({ order, customerName }: { order: ServiceOrder; customerName: string }) {
+  return (
+    <div style={{ fontSize: 14 }}>
+      <p><strong>OS #{order.number}</strong> — {customerName}</p>
+      <p>{order.deviceBrand} {order.deviceModel} — {order.defect}</p>
+      <p>Status: {order.status} • Previsão: {fmtDate(order.expectedDate)}</p>
+      <p>Mão de obra: {brl(order.laborCost)} • Peças: {order.parts.map((p) => `${p.qty}x ${p.name}`).join(', ') || '—'}</p>
+      <p><strong>Total: {brl(orderTotal(order))}</strong></p>
+      <p className="muted small">A prévia acima é um resumo. O documento impresso sai com logo, endereço, WhatsApp e garantia no formato escolhido.</p>
+    </div>
+  );
+}
+
+function OrderForm({
+  db,
+  update,
+  onClose,
+  onCreated,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+  onClose: () => void;
+  onCreated: (o: ServiceOrder) => void;
+}) {
+  const [customerId, setCustomerId] = useState(db.customers[0]?.id || '');
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [brand, setBrand] = useState('');
+  const [model, setModel] = useState('');
+  const [imei, setImei] = useState('');
+  const [devicePassword, setDevicePassword] = useState('');
+  const [defect, setDefect] = useState('');
+  const [priority, setPriority] = useState<'Baixa' | 'Normal' | 'Alta' | 'Urgente'>('Normal');
+  const [expected, setExpected] = useState(todayISO());
+  const [labor, setLabor] = useState(0);
+  const [error, setError] = useState('');
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    let cid = customerId;
+    if (customerId === '__new__') {
+      if (!newName.trim() || !newPhone.trim()) { setError('Informe nome e telefone do cliente.'); return; }
+      cid = uid();
+      update((d) => { d.customers.push({ id: cid, name: newName.trim(), phone: newPhone.trim(), createdAt: new Date().toISOString() }); });
+    }
+    if (!cid) { setError('Selecione ou cadastre um cliente.'); return; }
+    if (!brand.trim() || !model.trim() || !defect.trim()) { setError('Informe marca, modelo e defeito do aparelho.'); return; }
+    const order: ServiceOrder = {
+      id: uid(),
+      number: db.nextOrderNumber,
+      customerId: cid,
+      deviceBrand: brand.trim(),
+      deviceModel: model.trim(),
+      imei: imei.trim(),
+      devicePassword,
+      defect: defect.trim(),
+      diagnosis: '',
+      serviceDone: '',
+      priority,
+      status: 'Recebido',
+      expectedDate: expected,
+      laborCost: labor || 0,
+      discount: 0,
+      parts: [],
+      paid: false,
+      paymentMethod: '',
+      internalNotes: '',
+      createdAt: new Date().toISOString(),
+    };
+    update((d) => { d.orders.push(order); d.nextOrderNumber += 1; });
+    onCreated(order);
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+        <h2>Nova ordem de serviço</h2>
+        <form onSubmit={submit}>
+          <div className="grid-2">
+            <div className="field">
+              <label>Cliente</label>
+              <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                {db.customers.length === 0 && <option value="">Nenhum cliente cadastrado</option>}
+                {db.customers.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.phone}</option>)}
+                <option value="__new__">+ Cadastrar novo cliente</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Prioridade</label>
+              <select value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)}>
+                <option>Baixa</option><option>Normal</option><option>Alta</option><option>Urgente</option>
+              </select>
+            </div>
+          </div>
+          {customerId === '__new__' && (
+            <div className="grid-2">
+              <div className="field"><label>Nome do cliente</label><input value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus /></div>
+              <div className="field"><label>Telefone / WhatsApp</label><input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="(62) 99999-9999" /></div>
+            </div>
+          )}
+          <div className="grid-4">
+            <div className="field"><label>Marca</label><input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Samsung, Apple…" /></div>
+            <div className="field"><label>Modelo</label><input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Galaxy A14, iPhone 11…" /></div>
+            <div className="field"><label>IMEI (opcional)</label><input value={imei} onChange={(e) => setImei(e.target.value)} /></div>
+            <div className="field"><label>Senha do aparelho</label><input value={devicePassword} onChange={(e) => setDevicePassword(e.target.value)} /></div>
+          </div>
+          <div className="field"><label>Defeito relatado</label><textarea rows={2} value={defect} onChange={(e) => setDefect(e.target.value)} placeholder="Ex.: tela trincada, não liga, bateria viciada…" /></div>
+          <div className="grid-2">
+            <div className="field"><label>Previsão de entrega</label><input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></div>
+            <div className="field"><label>Mão de obra (R$)</label><input type="number" min={0} step="0.01" value={labor || ''} onChange={(e) => setLabor(Number(e.target.value))} /></div>
+          </div>
+          {error && <p className="error">{error}</p>}
+          <div className="actions">
+            <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+            <button type="submit" className="btn">Abrir OS</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function OrderDetail({
+  db,
+  update,
+  order,
+  user,
+  onClose,
+  onStatusChange,
+  onPrint,
+  onChanged,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+  order: ServiceOrder;
+  user: User;
+  onClose: () => void;
+  onStatusChange: (s: OrderStatus) => void;
+  onPrint: () => void;
+  onChanged: (o: ServiceOrder) => void;
+}) {
+  const [diagnosis, setDiagnosis] = useState(order.diagnosis);
+  const [serviceDone, setServiceDone] = useState(order.serviceDone);
+  const [labor, setLabor] = useState(order.laborCost);
+  const [discount, setDiscount] = useState(order.discount);
+  const [notes, setNotes] = useState(order.internalNotes);
+  const [partId, setPartId] = useState('');
+  const [partQty, setPartQty] = useState(1);
+
+  const customer = db.customers.find((c) => c.id === order.customerId);
+  const live: ServiceOrder = { ...order, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes };
+
+  function save() {
+    update((d) => {
+      const o = d.orders.find((x) => x.id === order.id);
+      if (o) { o.diagnosis = diagnosis; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; }
+    });
+    onChanged(live);
+  }
+
+  function addPart() {
+    const p = db.products.find((x) => x.id === partId);
+    if (!p || partQty < 1) return;
+    if (p.stock < partQty) { alert(`Estoque insuficiente de ${p.name} (disponível: ${p.stock}).`); return; }
+    update((d) => {
+      const o = d.orders.find((x) => x.id === order.id);
+      const prod = d.products.find((x) => x.id === p.id);
+      if (!o || !prod) return;
+      prod.stock -= partQty;
+      const existing = o.parts.find((x) => x.productId === p.id);
+      if (existing) existing.qty += partQty;
+      else o.parts.push({ productId: p.id, name: p.name, price: p.price, qty: partQty });
+    });
+    const next = { ...live, parts: [...live.parts] };
+    const ex = next.parts.find((x) => x.productId === p.id);
+    if (ex) ex.qty += partQty; else next.parts.push({ productId: p.id, name: p.name, price: p.price, qty: partQty });
+    onChanged(next);
+  }
+
+  function removePart(productId: string) {
+    const part = order.parts.find((x) => x.productId === productId);
+    if (!part) return;
+    update((d) => {
+      const o = d.orders.find((x) => x.id === order.id);
+      const prod = d.products.find((x) => x.id === productId);
+      if (!o) return;
+      o.parts = o.parts.filter((x) => x.productId !== productId);
+      if (prod) prod.stock += part.qty;
+    });
+    onChanged({ ...live, parts: live.parts.filter((x) => x.productId !== productId) });
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+        <h2>OS #{order.number} — {customer?.name} • {order.deviceBrand} {order.deviceModel}</h2>
+        <p className="muted small">Aberta em {fmtDateTime(order.createdAt)} • Telefone: {customer?.phone || '—'} • IMEI: {order.imei || '—'} • Prioridade: {order.priority}</p>
+        <div className="grid-2">
+          <div className="field">
+            <label>Status</label>
+            <select value={order.status} onChange={(e) => onStatusChange(e.target.value as OrderStatus)}>
+              {ORDER_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="field"><label>Previsão</label><input type="date" value={order.expectedDate} onChange={(e) => { const v = e.target.value; update((d) => { const o = d.orders.find((x) => x.id === order.id); if (o) o.expectedDate = v; }); onChanged({ ...live, expectedDate: v }); }} /></div>
+        </div>
+        <div className="field"><label>Defeito relatado</label><textarea rows={2} value={order.defect} readOnly /></div>
+        <div className="grid-2">
+          <div className="field"><label>Diagnóstico do técnico</label><textarea rows={2} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} /></div>
+          <div className="field"><label>Serviço executado</label><textarea rows={2} value={serviceDone} onChange={(e) => setServiceDone(e.target.value)} /></div>
+        </div>
+        <h3>Peças do estoque (baixa automática)</h3>
+        <table className="data">
+          <thead><tr><th>Peça</th><th className="num">Qtd.</th><th className="num">Preço</th><th className="num">Subtotal</th><th></th></tr></thead>
+          <tbody>
+            {live.parts.map((p) => (
+              <tr key={p.productId}><td>{p.name}</td><td className="num">{p.qty}</td><td className="num">{brl(p.price)}</td><td className="num">{brl(p.price * p.qty)}</td><td><button className="link-btn" onClick={() => removePart(p.productId)}>Remover</button></td></tr>
+            ))}
+            {live.parts.length === 0 && <tr><td colSpan={5}><div className="empty">Nenhuma peça lançada.</div></td></tr>}
+          </tbody>
+        </table>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <select value={partId} onChange={(e) => setPartId(e.target.value)}>
+            <option value="">Escolher peça do estoque…</option>
+            {db.products.map((p) => <option key={p.id} value={p.id}>{p.name} — {brl(p.price)} (estoque: {p.stock})</option>)}
+          </select>
+          <input type="number" min={1} value={partQty} onChange={(e) => setPartQty(Number(e.target.value))} style={{ width: 90 }} />
+          <button className="btn secondary" onClick={addPart}>Adicionar peça</button>
+        </div>
+        <div className="grid-3">
+          <div className="field"><label>Mão de obra (R$)</label><input type="number" min={0} step="0.01" value={labor} onChange={(e) => setLabor(Number(e.target.value))} /></div>
+          <div className="field"><label>Desconto (R$)</label><input type="number" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} /></div>
+          <div className="field"><label>Total</label><input value={brl(orderTotal(live))} readOnly /></div>
+        </div>
+        <div className="field"><label>Observações internas (não aparecem para o cliente)</label><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+        <p className="small">Pagamento: <strong>{order.paid ? `Pago (${order.paymentMethod})` : 'A receber — cobre no PDV em “Cobrar OS”'}</strong></p>
+        {customer?.phone && (
+          <p className="small"><a href={whatsappLink(customer.phone, buildNotificationMessage(db.settings, live, customer.name, live.status))} target="_blank" rel="noreferrer">Abrir WhatsApp do cliente com a mensagem do status atual</a></p>
+        )}
+        <div className="actions">
+          <button className="btn ghost" onClick={onClose}>Fechar</button>
+          <button className="btn secondary" onClick={onPrint}>Imprimir OS</button>
+          <button className="btn" onClick={save}>Salvar alterações</button>
+        </div>
+        <p className="muted small">Quem pode editar: técnico e admin. {user.role === 'caixa' ? 'Você está no perfil caixa: a edição de diagnóstico é feita pelo técnico.' : ''}</p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,164 @@
+import { useState } from 'react';
+import type { DB, OrderStatus, User } from '../types';
+import { ORDER_STATUSES } from '../types';
+import { fmtDateTime, roleLabel, uid, whatsappLink } from '../store';
+
+export default function Notifications({
+  db,
+  update,
+  user,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+  user: User;
+}) {
+  const [tab, setTab] = useState<'avisos' | 'modelos' | 'loja' | 'equipe'>('avisos');
+  const [editingId, setEditingId] = useState('');
+  const [editingText, setEditingText] = useState('');
+  const [shopName, setShopName] = useState(db.settings.shopName);
+  const [address, setAddress] = useState(db.settings.address);
+  const [phone, setPhone] = useState(db.settings.phone);
+  const [warranty, setWarranty] = useState(db.settings.warrantyMonths);
+  const [templates, setTemplates] = useState<Record<string, string>>(db.settings.templates);
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserRole, setNewUserRole] = useState<'admin' | 'caixa' | 'tecnico'>('caixa');
+  const [newUserPin, setNewUserPin] = useState('');
+
+  const pending = db.notifications.filter((n) => n.status === 'pendente');
+
+  function saveSettings() {
+    update((d) => {
+      d.settings.shopName = shopName;
+      d.settings.address = address;
+      d.settings.phone = phone;
+      d.settings.warrantyMonths = warranty;
+      d.settings.templates = templates;
+    });
+    alert('Dados da loja e modelos salvos.');
+  }
+
+  function addUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newUserName.trim() || newUserPin.length < 4) { alert('Informe nome e um PIN com pelo menos 4 dígitos.'); return; }
+    update((d) => { d.users.push({ id: uid(), name: newUserName.trim(), role: newUserRole, pin: newUserPin }); });
+    setNewUserName(''); setNewUserPin('');
+  }
+
+  return (
+    <div>
+      <h1>Avisos e configurações</h1>
+      <p className="subtitle">Mensagens de WhatsApp, modelos, dados da loja e equipe.</p>
+      <div className="toolbar">
+        <button className={tab === 'avisos' ? 'btn' : 'btn ghost'} onClick={() => setTab('avisos')}>Avisos {pending.length > 0 && `(${pending.length})`}</button>
+        <button className={tab === 'modelos' ? 'btn' : 'btn ghost'} onClick={() => setTab('modelos')}>Mensagens automáticas</button>
+        <button className={tab === 'loja' ? 'btn' : 'btn ghost'} onClick={() => setTab('loja')}>Dados da loja</button>
+        <button className={tab === 'equipe' ? 'btn' : 'btn ghost'} onClick={() => setTab('equipe')}>Equipe</button>
+      </div>
+
+      {tab === 'avisos' && (
+        <div className="panel">
+          <h2>Avisos de WhatsApp</h2>
+          <div className="notice">
+            O sistema monta o aviso sozinho quando uma OS é aberta ou muda de status. <strong>Não há API oficial do WhatsApp conectada:</strong> o envio é feito com um toque — clique em “Enviar no WhatsApp”, confira a mensagem e toque em enviar no WhatsApp. Depois marque como enviado aqui.
+          </div>
+          {db.notifications.length === 0 && <p className="muted">Nenhum aviso gerado ainda. Abra uma OS ou mude o status de uma OS existente.</p>}
+          {db.notifications.map((n) => (
+            <div key={n.id} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 14, marginBottom: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <strong>OS #{n.orderNumber} — {n.phone}</strong>
+                <span className={n.status === 'pendente' ? 'pill amber' : n.status === 'enviado' ? 'pill green' : 'pill gray'}>{n.status}</span>
+              </div>
+              <p className="small" style={{ margin: '8px 0' }}>{fmtDateTime(n.createdAt)}</p>
+              {editingId === n.id ? (
+                <textarea rows={3} value={editingText} onChange={(e) => setEditingText(e.target.value)} style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--line)' }} />
+              ) : (
+                <p style={{ whiteSpace: 'pre-wrap', margin: '8px 0' }}>{n.message}</p>
+              )}
+              <div className="toolbar" style={{ marginBottom: 0 }}>
+                {editingId === n.id ? (
+                  <button className="btn" onClick={() => { update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.message = editingText; }); setEditingId(''); }}>Salvar texto</button>
+                ) : (
+                  <button className="btn secondary" onClick={() => { setEditingId(n.id); setEditingText(n.message); }}>Editar texto</button>
+                )}
+                <a className="btn" href={whatsappLink(n.phone, editingId === n.id ? editingText : n.message)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+                {n.status === 'pendente' && (
+                  <>
+                    <button className="btn success" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'enviado'; })}>Marcar como enviado</button>
+                    <button className="btn ghost" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'descartado'; })}>Descartar</button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'modelos' && (
+        <div className="panel">
+          <h2>Modelos de mensagem</h2>
+          <p className="muted">Variáveis disponíveis: {'{nome}'} {'{aparelho}'} {'{os}'} {'{status}'} {'{valor}'} {'{previsao}'} {'{loja}'} {'{endereco}'} {'{whatsapp}'}</p>
+          {ORDER_STATUSES.map((s: OrderStatus) => (
+            <div className="field" key={s}>
+              <label>{s}</label>
+              <textarea rows={2} value={templates[s] || ''} onChange={(e) => setTemplates({ ...templates, [s]: e.target.value })} />
+            </div>
+          ))}
+          <button className="btn" onClick={saveSettings}>Salvar modelos e dados da loja</button>
+        </div>
+      )}
+
+      {tab === 'loja' && (
+        <div className="panel">
+          <h2>Dados da loja</h2>
+          <p className="muted">Esses dados aparecem no cabeçalho, no cupom/OS impresso e nas mensagens de WhatsApp.</p>
+          <div className="field"><label>Nome da loja</label><input value={shopName} onChange={(e) => setShopName(e.target.value)} /></div>
+          <div className="field"><label>Endereço</label><input value={address} onChange={(e) => setAddress(e.target.value)} /></div>
+          <div className="grid-2">
+            <div className="field"><label>WhatsApp da loja</label><input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+            <div className="field"><label>Garantia padrão (meses)</label><input type="number" min={0} value={warranty} onChange={(e) => setWarranty(Number(e.target.value))} /></div>
+          </div>
+          <button className="btn" onClick={saveSettings}>Salvar dados da loja</button>
+        </div>
+      )}
+
+      {tab === 'equipe' && (
+        <div className="panel">
+          <h2>Equipe</h2>
+          <p className="muted">PIN inicial de todos os perfis: <strong>1234</strong>. Troque o PIN de cada pessoa aqui. {user.role !== 'admin' && 'Somente o dono (admin) pode gerenciar a equipe.'}</p>
+          <table className="data">
+            <thead><tr><th>Nome</th><th>Perfil</th><th>PIN</th><th></th></tr></thead>
+            <tbody>
+              {db.users.map((u: User) => (
+                <tr key={u.id}>
+                  <td><strong>{u.name}</strong></td>
+                  <td>{roleLabel(u.role)}</td>
+                  <td>
+                    <input type="password" defaultValue={u.pin} style={{ width: 110, padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 6 }}
+                      disabled={user.role !== 'admin'}
+                      onBlur={(e) => { const v = e.target.value.trim(); if (v && v.length >= 4 && v !== u.pin) update((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.pin = v; }); }} />
+                  </td>
+                  <td>{user.role === 'admin' && db.users.length > 1 && <button className="link-btn" onClick={() => { if (confirm(`Excluir ${u.name}?`)) update((d) => { d.users = d.users.filter((y) => y.id !== u.id); }); }}>Excluir</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {user.role === 'admin' && (
+            <form onSubmit={addUser} style={{ marginTop: 16 }}>
+              <h3>Adicionar pessoa</h3>
+              <div className="toolbar">
+                <input placeholder="Nome" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} />
+                <select value={newUserRole} onChange={(e) => setNewUserRole(e.target.value as 'admin' | 'caixa' | 'tecnico')}>
+                  <option value="caixa">Atendente / Caixa</option>
+                  <option value="tecnico">Técnico</option>
+                  <option value="admin">Admin / Dono</option>
+                </select>
+                <input placeholder="PIN (mín. 4 dígitos)" value={newUserPin} onChange={(e) => setNewUserPin(e.target.value)} style={{ width: 170 }} />
+                <button className="btn" type="submit">Adicionar</button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

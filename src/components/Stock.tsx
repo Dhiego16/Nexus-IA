@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import type { DB, Product } from '../types';
+import { brl, uid } from '../store';
+
+export default function Stock({
+  db,
+  update,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('todos');
+  const [showForm, setShowForm] = useState(false);
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<'peca' | 'acessorio'>('peca');
+  const [cost, setCost] = useState(0);
+  const [price, setPrice] = useState(0);
+  const [stock, setStock] = useState(0);
+  const [minStock, setMinStock] = useState(2);
+  const [adjustId, setAdjustId] = useState('');
+  const [adjustQty, setAdjustQty] = useState(0);
+
+  const filtered = db.products.filter((p) => {
+    if (filter === 'baixo' && p.stock > p.minStock) return false;
+    if (filter === 'peca' && p.category !== 'peca') return false;
+    if (filter === 'acessorio' && p.category !== 'acessorio') return false;
+    return !search || p.name.toLowerCase().includes(search.toLowerCase());
+  });
+
+  const lowCount = db.products.filter((p) => p.stock <= p.minStock).length;
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || price <= 0) return;
+    const product: Product = { id: uid(), name: name.trim(), category, cost, price, stock, minStock };
+    update((d) => { d.products.push(product); });
+    setShowForm(false);
+    setName(''); setCost(0); setPrice(0); setStock(0); setMinStock(2);
+  }
+
+  function adjust() {
+    if (!adjustId || adjustQty === 0) return;
+    update((d) => {
+      const p = d.products.find((x) => x.id === adjustId);
+      if (p) p.stock = Math.max(0, p.stock + adjustQty);
+    });
+    setAdjustQty(0);
+  }
+
+  return (
+    <div>
+      <h1>Estoque</h1>
+      <p className="subtitle">Peças e acessórios. A baixa é automática quando a peça entra numa OS ou é vendida no PDV.</p>
+      {lowCount > 0 && <div className="notice"><strong>Atenção:</strong> {lowCount} produto(s) com estoque baixo ou zerado.</div>}
+      <div className="toolbar">
+        <input type="search" placeholder="Buscar produto…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="todos">Todos</option>
+          <option value="baixo">Estoque baixo</option>
+          <option value="peca">Peças</option>
+          <option value="acessorio">Acessórios</option>
+        </select>
+        <span className="spacer" />
+        <button className="btn" onClick={() => setShowForm(true)}>+ Novo produto</button>
+      </div>
+      <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+        <table className="data">
+          <thead><tr><th>Produto</th><th>Tipo</th><th className="num">Custo</th><th className="num">Preço</th><th className="num">Margem</th><th className="num">Estoque</th><th className="num">Mín.</th><th></th></tr></thead>
+          <tbody>
+            {filtered.map((p) => (
+              <tr key={p.id}>
+                <td><strong>{p.name}</strong></td>
+                <td>{p.category === 'peca' ? 'Peça' : 'Acessório'}</td>
+                <td className="num">{brl(p.cost)}</td>
+                <td className="num">{brl(p.price)}</td>
+                <td className="num">{brl(p.price - p.cost)}</td>
+                <td className="num">{p.stock <= p.minStock ? <span className="pill red">{p.stock} — baixo</span> : p.stock}</td>
+                <td className="num">{p.minStock}</td>
+                <td><button className="link-btn" onClick={() => update((d) => { d.products = d.products.filter((x) => x.id !== p.id); })}>Excluir</button></td>
+              </tr>
+            ))}
+            {filtered.length === 0 && <tr><td colSpan={8}><div className="empty">Nenhum produto. Cadastre peças e acessórios para vender e usar nas OS.</div></td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="panel">
+        <h2>Entrada / saída manual</h2>
+        <div className="toolbar">
+          <select value={adjustId} onChange={(e) => setAdjustId(e.target.value)}>
+            <option value="">Escolher produto…</option>
+            {db.products.map((p) => <option key={p.id} value={p.id}>{p.name} (atual: {p.stock})</option>)}
+          </select>
+          <input type="number" value={adjustQty || ''} onChange={(e) => setAdjustQty(Number(e.target.value))} placeholder="+ entrada / − saída" style={{ width: 180 }} />
+          <button className="btn secondary" onClick={adjust}>Aplicar ajuste</button>
+        </div>
+      </div>
+      {showForm && (
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Novo produto</h2>
+            <form onSubmit={submit}>
+              <div className="field"><label>Nome</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Tela Samsung A14, película 3D, capinha…" autoFocus /></div>
+              <div className="grid-2">
+                <div className="field"><label>Tipo</label><select value={category} onChange={(e) => setCategory(e.target.value as 'peca' | 'acessorio')}><option value="peca">Peça</option><option value="acessorio">Acessório</option></select></div>
+                <div className="field"><label>Estoque mínimo (alerta)</label><input type="number" min={0} value={minStock} onChange={(e) => setMinStock(Number(e.target.value))} /></div>
+              </div>
+              <div className="grid-3">
+                <div className="field"><label>Custo (R$)</label><input type="number" min={0} step="0.01" value={cost || ''} onChange={(e) => setCost(Number(e.target.value))} /></div>
+                <div className="field"><label>Preço de venda (R$)</label><input type="number" min={0} step="0.01" value={price || ''} onChange={(e) => setPrice(Number(e.target.value))} /></div>
+                <div className="field"><label>Estoque inicial</label><input type="number" min={0} value={stock} onChange={(e) => setStock(Number(e.target.value))} /></div>
+              </div>
+              <div className="actions">
+                <button type="button" className="btn ghost" onClick={() => setShowForm(false)}>Cancelar</button>
+                <button type="submit" className="btn">Salvar produto</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,238 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DB, Sale, SaleItem, User } from '../types';
+import { brl, fmtDateTime, orderTotal, uid } from '../store';
+import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
+
+export default function Pos({
+  db,
+  update,
+  user,
+}: {
+  db: DB;
+  update: (fn: (d: DB) => void) => void;
+  user: User;
+}) {
+  const [search, setSearch] = useState('');
+  const [cart, setCart] = useState<SaleItem[]>([]);
+  const [discount, setDiscount] = useState(0);
+  const [payment, setPayment] = useState('Pix');
+  const [received, setReceived] = useState(0);
+  const [customName, setCustomName] = useState('');
+  const [customPrice, setCustomPrice] = useState(0);
+  const [chargeOrderId, setChargeOrderId] = useState('');
+  const [lastSale, setLastSale] = useState<Sale | null>(null);
+  const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
+  const [printSale, setPrintSale] = useState<Sale | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  const total = Math.max(0, subtotal - discount);
+  const change = payment === 'Dinheiro' ? Math.max(0, received - total) : 0;
+
+  const readyOrders = db.orders.filter((o) => o.status === 'Pronto' && !o.paid);
+
+  const products = useMemo(() => {
+    const q = search.toLowerCase();
+    return db.products.filter((p) => !q || p.name.toLowerCase().includes(q));
+  }, [db.products, search]);
+
+  // Atalhos: "/" foca a busca, Ctrl+Enter finaliza a venda
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+      if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current?.focus(); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && cart.length > 0) { e.preventDefault(); finishSale(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, discount, payment, received, chargeOrderId]);
+
+  function addProduct(productId: string) {
+    const p = db.products.find((x) => x.id === productId);
+    if (!p) return;
+    if (p.stock <= 0) { alert(`Sem estoque de ${p.name}.`); return; }
+    setCart((c) => {
+      const ex = c.find((i) => i.productId === productId);
+      if (ex) return c.map((i) => (i.productId === productId ? { ...i, qty: i.qty + 1 } : i));
+      return [...c, { productId, name: p.name, price: p.price, qty: 1 }];
+    });
+  }
+
+  function setQty(productId: string | null, name: string, delta: number) {
+    setCart((c) =>
+      c
+        .map((i) => (i.productId === productId && i.name === name ? { ...i, qty: i.qty + delta } : i))
+        .filter((i) => i.qty > 0),
+    );
+  }
+
+  function addCustom() {
+    if (!customName.trim() || customPrice <= 0) return;
+    setCart((c) => [...c, { productId: null, name: customName.trim(), price: customPrice, qty: 1 }]);
+    setCustomName('');
+    setCustomPrice(0);
+  }
+
+  function chargeOrder() {
+    const o = db.orders.find((x) => x.id === chargeOrderId);
+    if (!o) return;
+    const customer = db.customers.find((c) => c.id === o.customerId);
+    const items: SaleItem[] = [
+      { productId: null, name: `OS #${o.number} — ${o.deviceBrand} ${o.deviceModel} (mão de obra)`, price: o.laborCost, qty: 1 },
+      ...o.parts.map((p) => ({ productId: p.productId, name: p.name, price: p.price, qty: p.qty })),
+    ];
+    setCart(items);
+    setDiscount(o.discount);
+    setChargeOrderId('');
+    alert(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
+  }
+
+  function finishSale() {
+    if (cart.length === 0) return;
+    if (payment === 'Dinheiro' && received < total) { alert('Valor recebido menor que o total.'); return; }
+    // A OS cobrada é identificada pelo item de mão de obra "OS #N"
+    const osMatch = cart.find((i) => i.name.startsWith('OS #'));
+    const osNumber = osMatch ? Number(osMatch.name.match(/#(\d+)/)?.[1]) : null;
+    const sale: Sale = {
+      id: uid(),
+      number: db.nextSaleNumber,
+      items: cart,
+      subtotal,
+      discount,
+      total,
+      paymentMethod: payment,
+      change,
+      orderId: osNumber ? String(osNumber) : null,
+      customerId: null,
+      cashier: user.name,
+      createdAt: new Date().toISOString(),
+    };
+    update((d) => {
+      d.sales.push(sale);
+      d.nextSaleNumber += 1;
+      for (const item of cart) {
+        if (item.productId) {
+          const p = d.products.find((x) => x.id === item.productId);
+          if (p) p.stock = Math.max(0, p.stock - item.qty);
+        }
+      }
+      if (osNumber) {
+        const o = d.orders.find((x) => x.number === osNumber);
+        if (o) { o.paid = true; o.paymentMethod = payment; o.status = 'Entregue'; }
+      }
+    });
+    setLastSale(sale);
+    setPrintSale(sale);
+    setCart([]);
+    setDiscount(0);
+    setReceived(0);
+  }
+
+  return (
+    <div>
+      <h1>PDV — Caixa</h1>
+      <p className="subtitle">Venda de produtos e acessórios e cobrança de OS pronta. Atalhos: <kbd>/</kbd> buscar produto • <kbd>Ctrl</kbd>+<kbd>Enter</kbd> fechar venda.</p>
+
+      <div className="panel">
+        <h2>Cobrar OS pronta</h2>
+        <div className="toolbar">
+          <select value={chargeOrderId} onChange={(e) => setChargeOrderId(e.target.value)}>
+            <option value="">Escolher OS pronta não paga…</option>
+            {readyOrders.map((o) => (
+              <option key={o.id} value={o.id}>OS #{o.number} — {o.deviceBrand} {o.deviceModel} — {brl(orderTotal(o))}</option>
+            ))}
+          </select>
+          <button className="btn secondary" disabled={!chargeOrderId} onClick={chargeOrder}>Carregar no carrinho</button>
+          <span className="muted small">{readyOrders.length === 0 ? 'Nenhuma OS pronta aguardando pagamento.' : `${readyOrders.length} OS pronta(s) aguardando pagamento.`}</span>
+        </div>
+      </div>
+
+      <div className="pos-layout">
+        <div className="panel">
+          <div className="toolbar">
+            <input ref={searchRef} type="search" placeholder="Buscar produto…  ( / )" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <span className="spacer" />
+            <span className="muted small">{products.length} produto(s)</span>
+          </div>
+          <div className="pos-grid">
+            {products.map((p) => (
+              <button key={p.id} className="pos-item" onClick={() => addProduct(p.id)} disabled={p.stock <= 0}>
+                <div className="name">{p.name}</div>
+                <div className="price">{brl(p.price)}</div>
+                <div className="stock">{p.category === 'peca' ? 'Peça' : 'Acessório'} • estoque: {p.stock}</div>
+              </button>
+            ))}
+            {products.length === 0 && <div className="empty">Nenhum produto. Cadastre no Estoque.</div>}
+          </div>
+          <h3>Item avulso</h3>
+          <div className="toolbar">
+            <input placeholder="Descrição do item" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+            <input type="number" min={0} step="0.01" placeholder="Preço (R$)" value={customPrice || ''} onChange={(e) => setCustomPrice(Number(e.target.value))} style={{ width: 140 }} />
+            <button className="btn secondary" onClick={addCustom}>Adicionar</button>
+          </div>
+        </div>
+
+        <div className="panel cart">
+          <h2>Carrinho</h2>
+          {cart.length === 0 && <div className="empty">Carrinho vazio. Clique num produto para adicionar.</div>}
+          {cart.map((i, idx) => (
+            <div className="cart-line" key={idx}>
+              <span>{i.name}<br /><span className="muted small">{brl(i.price)} un.</span></span>
+              <span className="qty">
+                <button onClick={() => setQty(i.productId, i.name, -1)} aria-label="Diminuir">−</button>
+                {i.qty}
+                <button onClick={() => setQty(i.productId, i.name, 1)} aria-label="Aumentar">+</button>
+              </span>
+              <strong>{brl(i.price * i.qty)}</strong>
+            </div>
+          ))}
+          {cart.length > 0 && (
+            <>
+              <div className="cart-line"><span>Subtotal</span><strong>{brl(subtotal)}</strong></div>
+              <div className="field" style={{ marginTop: 10 }}>
+                <label>Desconto (R$)</label>
+                <input type="number" min={0} step="0.01" value={discount || ''} onChange={(e) => setDiscount(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label>Pagamento</label>
+                <select value={payment} onChange={(e) => setPayment(e.target.value)}>
+                  <option>Pix</option><option>Dinheiro</option><option>Cartão de crédito</option><option>Cartão de débito</option>
+                </select>
+              </div>
+              {payment === 'Dinheiro' && (
+                <div className="field">
+                  <label>Valor recebido (R$)</label>
+                  <input type="number" min={0} step="0.01" value={received || ''} onChange={(e) => setReceived(Number(e.target.value))} />
+                  {received > 0 && <p className="small">Troco: <strong>{brl(change)}</strong></p>}
+                </div>
+              )}
+              <div className="total-row"><span>Total</span><span>{brl(total)}</span></div>
+              <button className="btn success block" style={{ marginTop: 12 }} onClick={finishSale}>Fechar venda <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button>
+              <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setCart([]); setDiscount(0); }}>Limpar carrinho</button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {lastSale && (
+        <div className="panel">
+          <h2>Última venda concluída</h2>
+          <p>Venda #{lastSale.number} — {brl(lastSale.total)} ({lastSale.paymentMethod}) — {fmtDateTime(lastSale.createdAt)}</p>
+          <button className="btn secondary" onClick={() => setPrintSale(lastSale)}>Imprimir cupom</button>
+        </div>
+      )}
+
+      {printSale && (
+        <>
+          <PrintDoc format={printFormat} settings={db.settings} sale={printSale} />
+          <PrintPreview title={`Imprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintSale(null)}>
+            <p>Venda #{printSale.number} — Total <strong>{brl(printSale.total)}</strong> ({printSale.paymentMethod})</p>
+            <p className="muted small">O documento impresso sai com logo, endereço, WhatsApp e garantia de {db.settings.warrantyMonths} meses no formato escolhido.</p>
+          </PrintPreview>
+        </>
+      )}
+    </div>
+  );
+}
