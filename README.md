@@ -124,7 +124,7 @@ internet voltar.
 npm install
 npm run dev     # ambiente local
 npm run build   # build de produção (tsc + vite)
-npm test        # testes de lógica (migração, comissão, caixa, sincronização)
+npm test        # testes de lógica (91 grupos: migração, comissão, caixa, sincronização, Fase 2)
 ```
 
 Deploy automático no Vercel a cada push na branch `main`.
