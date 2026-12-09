@@ -260,6 +260,10 @@ kbd {
 .modal h2 { margin: 0 0 16px; font-size: 20px; }
 .modal .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; flex-wrap: wrap; }
 
+/* ---------- Popup único (substitui window.alert / window.confirm) ---------- */
+.modal.popup { width: 460px; padding: 24px 26px; }
+.popup-message { white-space: pre-wrap; margin: 0; font-size: 16px; line-height: 1.5; }
+
 /* ---------- Linha do tempo (consulta) ---------- */
 .timeline { list-style: none; margin: 0; padding: 0; }
 .timeline li { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid #eef2f7; }
