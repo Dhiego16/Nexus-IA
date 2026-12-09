@@ -6,8 +6,12 @@ garantia padrão de 3 meses).
 
 ## O que tem
 
-- **Login por perfil + PIN:** admin/dono, atendente/caixa e técnico. PIN inicial `1234`
-  para todos, trocável em Avisos → Equipe.
+- **Login por perfil + senha:** admin/dono, atendente/caixa e técnico. A senha é
+  verificada no servidor (POST /api/login, hash scrypt) e o cliente entra com
+  custom token do Firebase; não há mais login anônimo nem PIN em texto puro no
+  banco. Senha inicial `1234` para os três perfis seedados, trocável em
+  Avisos → Equipe (só o admin). Após 5 tentativas erradas, o usuário fica
+  bloqueado por 15 minutos.
 - **Ordens de serviço:** abertura com cliente novo ou cadastrado, aparelho (marca, modelo,
   IMEI, senha), defeito, prioridade e previsão; etapas Recebido → Em análise →
   Aguard. aprovação → Em reparo → Pronto → Entregue; diagnóstico, serviço executado,
