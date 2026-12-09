@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
 import { brl, fmtDateTime, orderTotal, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
+import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Pos({
@@ -54,7 +55,7 @@ export default function Pos({
   function addProduct(productId: string) {
     const p = db.products.find((x) => x.id === productId);
     if (!p) return;
-    if (p.stock <= 0) { alert(`Sem estoque de ${p.name}.`); return; }
+    if (p.stock <= 0) { void alertPopup(`Sem estoque de ${p.name}.`); return; }
     setCart((c) => {
       const ex = c.find((i) => i.productId === productId);
       if (ex) return c.map((i) => (i.productId === productId ? { ...i, qty: i.qty + 1 } : i));
@@ -81,7 +82,7 @@ export default function Pos({
     const o = db.orders.find((x) => x.id === orderId);
     if (!o) return;
     if (cart.some((i) => i.name.startsWith(`OS #${o.number} `))) {
-      alert(`A OS #${o.number} já está no carrinho.`);
+      void alertPopup(`A OS #${o.number} já está no carrinho.`);
       return;
     }
     const customer = db.customers.find((c) => c.id === o.customerId);
@@ -95,12 +96,12 @@ export default function Pos({
     // Acrescenta ao carrinho em vez de substituir: o que já estava lá não se perde.
     setCart((c) => [...c, ...items]);
     setDiscount((d) => d + o.discount);
-    alert(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
+    void alertPopup(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
   }
 
   async function finishSale() {
     if (cart.length === 0 || finishing) return;
-    if (payment === 'Dinheiro' && received < total) { alert('Valor recebido menor que o total.'); return; }
+    if (payment === 'Dinheiro' && received < total) { await alertPopup('Valor recebido menor que o total.'); return; }
     setFinishing(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
     // nunca criarem duas vendas com o mesmo número. Sem nuvem (offline),
