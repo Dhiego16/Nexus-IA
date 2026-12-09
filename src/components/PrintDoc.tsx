@@ -10,12 +10,15 @@ export function PrintDoc({
   order,
   customer,
   sale,
+  orderNumbers,
 }: {
   format: PrintFormat;
   settings: Settings;
   order?: ServiceOrder;
   customer?: Customer | null;
   sale?: Sale;
+  /** Números das OS vinculadas à venda (o id não é legível no cupom). */
+  orderNumbers?: number[];
 }) {
   const cls = `print-area ${format === 'a4' ? 'a4' : format}`;
   return (
@@ -66,7 +69,7 @@ export function PrintDoc({
           <div className="p-center"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
           <div>Data: {fmtDateTime(sale.createdAt)}</div>
           <div>Atendente: {sale.cashier}</div>
-          {sale.orderId && <div>OS vinculada: #{sale.orderId}</div>}
+          {orderNumbers && orderNumbers.length > 0 && <div>OS vinculada: {orderNumbers.map((n) => `#${n}`).join(', ')}</div>}
           <hr />
           <table>
             <tbody>
