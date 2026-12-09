@@ -30,9 +30,9 @@ import {
   type AdminFirestore,
   type AdminQuery,
   type AdminQueryResult,
-} from './types';
+} from './types.js';
 
-export type { AdminDeps } from './types';
+export type { AdminDeps } from './types.js';
 
 let attempted = false;
 let cached: AdminDeps | null = null;
