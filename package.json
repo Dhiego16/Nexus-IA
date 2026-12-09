@@ -18,7 +18,7 @@
     "build": "tsc && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs && node tests/stockVisibility.mjs && node tests/statusToast.mjs && node tests/serverAuth.mjs && node tests/phase2.mjs",
+    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs && node tests/stockVisibility.mjs && node tests/statusToast.mjs && node tests/serverAuth.mjs && node tests/phase2.mjs && node tests/expectedDate.mjs",
     "typecheck:api": "tsc --noEmit -p tsconfig.api.json"
   },
   "type": "module",
