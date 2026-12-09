@@ -172,6 +172,47 @@ export function fmtDateTime(iso: string): string {
   return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
+/**
+ * Previsão de entrega da OS (data + hora, 09/12):
+ * - valores novos "YYYY-MM-DDTHH:mm" (o que o input datetime-local devolve,
+ *   já em horário local America/Sao_Paulo — sem converter por toISOString,
+ *   que deslocaria o horário) mostram "09/12 às 15:40";
+ * - valores antigos só com data ("2026-12-09") continuam mostrando só a
+ *   data, como antes. O horário é lido do texto, sem passar por Date, para
+ *   nenhum fuso entrar no meio.
+ */
+export function fmtExpectedDate(iso: string): string {
+  if (!iso) return '—';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) return `${m[3]}/${m[2]} às ${m[4]}:${m[5]}`;
+  return fmtDate(iso);
+}
+
+/** "YYYY-MM-DDTHH:mm" local de agora + minutos (botões rápidos da previsão). */
+export function quickExpectedDate(minutes: number, from: Date = new Date()): string {
+  const d = new Date(from.getTime() + minutes * 60000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Valor para o input datetime-local: data só vira "…T00:00" só na tela. */
+export function toDatetimeLocalValue(iso: string): string {
+  if (!iso) return '';
+  if (iso.includes('T')) return iso.slice(0, 16);
+  return `${iso}T00:00`;
+}
+
+/**
+ * Normaliza a previsão ao guardar: "T00:00" significa "sem hora definida"
+ * e volta a ser só a data — assim, mexer só no dia do input não transforma
+ * uma previsão só-data em "09/12 às 00:00".
+ */
+export function normalizeExpectedDate(v: string): string {
+  if (!v) return '';
+  if (/T00:00(:00)?$/.test(v)) return v.slice(0, 10);
+  return v.slice(0, 16);
+}
+
 export function renderTemplate(
   template: string,
   vars: { nome: string; aparelho: string; os: string; status: string; valor: string; previsao: string; loja: string; endereco: string; whatsapp: string },
@@ -202,7 +243,7 @@ export function buildNotificationMessage(
     os: `#${order.number}`,
     status,
     valor: brl(Math.max(0, total)),
-    previsao: fmtDate(order.expectedDate),
+    previsao: fmtExpectedDate(order.expectedDate),
     loja: settings.shopName,
     endereco: settings.address,
     whatsapp: settings.phone,
@@ -367,10 +408,12 @@ export function phoneMatches(customerPhone: string, inputPhone: string): boolean
   return cust.endsWith(input.slice(-8)) || input.endsWith(cust.slice(-8));
 }
 
-/** Dias completos desde uma data ISO (00:00) até hoje. */
+/** Dias completos desde uma data ISO (00:00) até hoje. Vale a DATA, não a
+ * hora: "2026-12-09T15:40" conta como 09/12 (09/12). Assim o Dashboard
+ * ("pronta há mais de 2 dias") trata previsão com hora igual à só-data. */
 export function daysSince(iso: string): number {
   if (!iso) return 0;
-  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  const d = new Date(iso.slice(0, 10) + 'T12:00:00');
   const now = new Date();
   now.setHours(12, 0, 0, 0);
   return Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86400000));
