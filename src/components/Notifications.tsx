@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { DB, OrderStatus, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { fmtDateTime, roleLabel, uid, whatsappLink } from '../store';
+import { alertPopup, confirmPopup } from '../popupQueue';
 
 export default function Notifications({
   db,
@@ -36,7 +37,7 @@ export default function Notifications({
       d.settings.commissionPercent = commission;
       d.settings.templates = templates;
     });
-    alert('Dados da loja e modelos salvos.');
+    alertPopup('Dados da loja e modelos salvos.');
   }
 
   function exportBackup() {
@@ -51,19 +52,19 @@ export default function Notifications({
 
   function importBackup(file: File) {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (!parsed || !parsed.users || !parsed.settings) throw new Error('formato inválido');
-        if (!confirm('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?')) return;
+        if (!(await confirmPopup('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?'))) return;
         update((d) => {
           const keep = d;
           Object.assign(keep, parsed);
         });
-        alert('Backup importado. A página vai recarregar.');
+        await alertPopup('Backup importado. A página vai recarregar.');
         window.location.reload();
       } catch {
-        alert('Arquivo de backup inválido.');
+        await alertPopup('Arquivo de backup inválido.');
       }
     };
     reader.readAsText(file);
@@ -71,7 +72,7 @@ export default function Notifications({
 
   function addUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!newUserName.trim() || newUserPin.length < 4) { alert('Informe nome e um PIN com pelo menos 4 dígitos.'); return; }
+    if (!newUserName.trim() || newUserPin.length < 4) { void alertPopup('Informe nome e um PIN com pelo menos 4 dígitos.'); return; }
     update((d) => { d.users.push({ id: uid(), name: newUserName.trim(), role: newUserRole, pin: newUserPin }); });
     setNewUserName(''); setNewUserPin('');
   }
@@ -185,7 +186,7 @@ export default function Notifications({
                       disabled={user.role !== 'admin'}
                       onBlur={(e) => { const v = e.target.value.trim(); if (v && v.length >= 4 && v !== u.pin) update((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.pin = v; }); }} />
                   </td>
-                  <td>{user.role === 'admin' && db.users.length > 1 && <button className="link-btn" onClick={() => { if (confirm(`Excluir ${u.name}?`)) update((d) => { d.users = d.users.filter((y) => y.id !== u.id); }); }}>Excluir</button>}</td>
+                  <td>{user.role === 'admin' && db.users.length > 1 && <button className="link-btn" onClick={async () => { if (await confirmPopup(`Excluir ${u.name}?`)) update((d) => { d.users = d.users.filter((y) => y.id !== u.id); }); }}>Excluir</button>}</td>
                 </tr>
               ))}
             </tbody>
