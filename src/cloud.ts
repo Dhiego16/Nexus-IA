@@ -2,8 +2,15 @@
 // para o PDV). O localStorage continua como cache imediato; a nuvem é a
 // fonte da verdade entre os computadores da loja.
 //
-// - Auth anônima (signInAnonymously): as regras do Firestore só permitem
-//   leitura/escrita para usuário autenticado (ver firestore.rules).
+// - Auth por custom token (Fase 1 de segurança): o login é feito no
+//   servidor (POST /api/login), que verifica o PIN contra o hash scrypt
+//   e devolve um custom token com claim { role }. O cliente entra com
+//   signInWithCustomToken e o Firestore só aceita esse usuário (ver
+//   firestore.rules). NÃO existe mais signInAnonymously: qualquer pessoa
+//   com a URL entrava anônima e lia/apagava tudo.
+// - initCloud SÓ é chamado depois do login, com o usuário já autenticado
+//   (a sessão do Firebase Auth persiste); sem usuário autenticado, a
+//   nuvem fica desligada (status 'error').
 // - Cache offline persistente do Firestore (IndexedDB): funciona sem
 //   internet e envia quando voltar.
 // - Cada update() do App empurra só o diff por entidade (cloudSync.ts).
@@ -15,7 +22,7 @@
 // A config vem das variáveis VITE_FIREBASE_* (Vercel). Sem elas, a nuvem
 // fica desligada e o app funciona só com localStorage, como antes.
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, signInAnonymously } from 'firebase/auth';
+import { getAuth, signInWithCustomToken, signOut } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -81,6 +88,40 @@ function getFirebaseConfig(): FirebaseConfig | null {
   return { apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId };
 }
 
+/** Instância única do app Firebase (o login e o initCloud usam a mesma,
+ * para a sessão do custom token valer nos dois). */
+let firebaseApp: FirebaseApp | null = null;
+
+export function ensureFirebaseApp(): FirebaseApp | null {
+  if (firebaseApp) return firebaseApp;
+  const config = getFirebaseConfig();
+  if (!config) return null;
+  firebaseApp = initializeApp(config);
+  return firebaseApp;
+}
+
+/** Entra com o custom token devolvido por POST /api/login. */
+export async function loginWithCustomToken(token: string): Promise<void> {
+  const app = ensureFirebaseApp();
+  if (!app) throw new Error('Firebase não configurado (faltam as variáveis VITE_FIREBASE_*).');
+  await signInWithCustomToken(getAuth(app), token);
+}
+
+/** idToken do usuário logado (para chamar /api/change-pin como admin). */
+export async function getIdToken(): Promise<string | null> {
+  const app = firebaseApp;
+  if (!app) return null;
+  const current = getAuth(app).currentUser;
+  if (!current) return null;
+  return current.getIdToken();
+}
+
+/** Encerra a sessão do Firebase Auth (chamado no logout do App). */
+export async function signOutCloud(): Promise<void> {
+  if (!firebaseApp) return;
+  await signOut(getAuth(firebaseApp));
+}
+
 /** Handle ativo (para os componentes reservarem números sem prop drilling). */
 let activeHandle: CloudHandle | null = null;
 
@@ -119,19 +160,20 @@ export async function initCloud(opts: {
     opts.onStatus('off');
     return null;
   }
-  let app: FirebaseApp;
+  // O usuário JÁ tem que estar autenticado (custom token do /api/login):
+  // sem login, a nuvem não inicia — a tela pública (StatusLookup) nem
+  // chega a chamar initCloud, e o login nunca carrega dados da nuvem.
+  const app = ensureFirebaseApp();
+  if (!app || !getAuth(app).currentUser) {
+    opts.onStatus('error');
+    return null;
+  }
   let fs: Firestore;
   try {
-    app = initializeApp(config);
-    const auth = getAuth(app);
-    await signInAnonymously(auth);
     fs = initializeFirestore(app, {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     });
   } catch {
-    // Auth anônima precisa estar habilitada no console do Firebase
-    // (Authentication → Sign-in method → Anonymous). Sem ela, a nuvem
-    // fica desligada e o app continua só com localStorage.
     opts.onStatus('error');
     return null;
   }
