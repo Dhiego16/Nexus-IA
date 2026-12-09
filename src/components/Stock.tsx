@@ -1,20 +1,24 @@
 import { useState } from 'react';
-import type { DB, Product } from '../types';
-import { brl, uid } from '../store';
+import type { DB, Product, User } from '../types';
+import { brl, canSeeProduct, lockedCategory, uid } from '../store';
 import { alertPopup, confirmPopup } from '../popupQueue';
 
 export default function Stock({
   db,
   update,
+  user,
 }: {
   db: DB;
   update: (fn: (d: DB) => void) => void;
+  user: User;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('todos');
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<'peca' | 'acessorio'>('peca');
+  // Tipo travado por perfil: técnico só cadastra peça, caixa só acessório.
+  const locked = lockedCategory(user.role);
+  const [category, setCategory] = useState<'peca' | 'acessorio'>(locked ?? 'peca');
   const [cost, setCost] = useState(0);
   const [price, setPrice] = useState(0);
   const [stock, setStock] = useState(0);
@@ -22,14 +26,17 @@ export default function Stock({
   const [adjustId, setAdjustId] = useState('');
   const [adjustQty, setAdjustQty] = useState(0);
 
-  const filtered = db.products.filter((p) => {
+  // Estoque separado por perfil: cada perfil só vê a sua parte do estoque.
+  const visibleProducts = db.products.filter((p) => canSeeProduct(p, user.role));
+
+  const filtered = visibleProducts.filter((p) => {
     if (filter === 'baixo' && p.stock > p.minStock) return false;
     if (filter === 'peca' && p.category !== 'peca') return false;
     if (filter === 'acessorio' && p.category !== 'acessorio') return false;
     return !search || p.name.toLowerCase().includes(search.toLowerCase());
   });
 
-  const lowCount = db.products.filter((p) => p.stock <= p.minStock).length;
+  const lowCount = visibleProducts.filter((p) => p.stock <= p.minStock).length;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,7 +63,7 @@ export default function Stock({
       {lowCount > 0 && (
         <div className="alert-red">
           <strong>⚠ Estoque baixo:</strong> {lowCount} produto(s) com estoque baixo ou zerado —{' '}
-          {db.products.filter((p) => p.stock <= p.minStock).map((p) => `${p.name} (${p.stock})`).join(', ')}. Repor antes de ficar sem peça para vender ou consertar.
+          {visibleProducts.filter((p) => p.stock <= p.minStock).map((p) => `${p.name} (${p.stock})`).join(', ')}. Repor antes de ficar sem peça para vender ou consertar.
         </div>
       )}
       <div className="toolbar">
@@ -64,8 +71,8 @@ export default function Stock({
         <select value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="todos">Todos</option>
           <option value="baixo">Estoque baixo</option>
-          <option value="peca">Peças</option>
-          <option value="acessorio">Acessórios</option>
+          {locked !== 'acessorio' && <option value="peca">Peças</option>}
+          {locked !== 'peca' && <option value="acessorio">Acessórios</option>}
         </select>
         <span className="spacer" />
         <button className="btn" onClick={() => setShowForm(true)}>+ Novo produto</button>
@@ -101,7 +108,7 @@ export default function Stock({
         <div className="toolbar">
           <select value={adjustId} onChange={(e) => setAdjustId(e.target.value)}>
             <option value="">Escolher produto…</option>
-            {db.products.map((p) => <option key={p.id} value={p.id}>{p.name} (atual: {p.stock})</option>)}
+            {visibleProducts.map((p) => <option key={p.id} value={p.id}>{p.name} (atual: {p.stock})</option>)}
           </select>
           <input type="number" value={adjustQty || ''} onChange={(e) => setAdjustQty(Number(e.target.value))} placeholder="+ entrada / − saída" style={{ width: 180 }} />
           <button className="btn secondary" onClick={adjust}>Aplicar ajuste</button>
@@ -114,7 +121,11 @@ export default function Stock({
             <form onSubmit={submit}>
               <div className="field"><label>Nome</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Tela Samsung A14, película 3D, capinha…" autoFocus /></div>
               <div className="grid-2">
-                <div className="field"><label>Tipo</label><select value={category} onChange={(e) => setCategory(e.target.value as 'peca' | 'acessorio')}><option value="peca">Peça</option><option value="acessorio">Acessório</option></select></div>
+                {locked ? (
+                  <div className="field"><label>Tipo</label><input value={locked === 'peca' ? 'Peça' : 'Acessório'} readOnly /></div>
+                ) : (
+                  <div className="field"><label>Tipo</label><select value={category} onChange={(e) => setCategory(e.target.value as 'peca' | 'acessorio')}><option value="peca">Peça</option><option value="acessorio">Acessório</option></select></div>
+                )}
                 <div className="field"><label>Estoque mínimo (alerta)</label><input type="number" min={0} value={minStock} onChange={(e) => setMinStock(Number(e.target.value))} /></div>
               </div>
               <div className="grid-3">
