@@ -17,16 +17,24 @@ garantia padrão de 3 meses).
   Aguard. aprovação → Em reparo → Pronto → Entregue; diagnóstico, serviço executado,
   peças do estoque com baixa automática, mão de obra, desconto e total. Salvar fecha o
   modal (criar e editar). Busca por nº/cliente/aparelho/defeito, filtro por status e
-  por técnico. Técnico responsável atribuído em cada OS.
+  por técnico. Técnico responsável atribuído em cada OS. A validação de marca, modelo
+  e defeito acontece antes de criar um cliente novo — antes, o cliente era criado
+  primeiro e ficava órfão quando a validação falhava.
 - **PDV de caixa:** grade de produtos, item avulso, cobrança direta de OS pronta (marca
   a OS como paga e entregue — as OS prontas aparecem como botões "Carregar OS #…"),
   Pix / dinheiro com troco / cartões, desconto e baixa de estoque. Cobrar uma OS
   acrescenta os itens ao carrinho (não substitui o que já estava lá) e as peças da OS
   não têm a baixa de estoque repetida — a baixa já foi feita quando entraram na OS.
+  Dá para cobrar mais de uma OS no mesmo carrinho: o fechamento marca TODAS como
+  pagas e entregues (cada item da OS carrega o id dela) e o cupom lista todas as OS;
+  o cliente da venda é o da primeira OS. O botão + do carrinho e o fechamento da
+  venda checam o estoque — não dá para vender acima do disponível.
   Atalhos: `/` busca produto, `Ctrl+Enter` fecha a venda.
 - **Caixa do dia:** abertura com fundo de caixa, sangria e suprimento, saldo esperado
-  (abertura + vendas + suprimento − despesas − sangrias) e fechamento com valor
-  contado e diferença. Histórico de caixas.
+  EM DINHEIRO (abertura + vendas em dinheiro + suprimento − despesas − sangrias) e
+  fechamento com valor contado e diferença. Pix e cartão aparecem num card separado e
+  não entram no saldo esperado — o operador conta só o dinheiro da gaveta. Histórico
+  de caixas.
 - **Comissão do técnico:** % da mão de obra (padrão 20%, editável em Avisos → Dados
   da loja) das OS pagas e entregues no mês, por técnico, no painel do dono.
 - **Backup:** exportar e importar todos os dados em JSON (Avisos → Dados da loja).
@@ -68,8 +76,22 @@ internet voltar.
   `notifications` (id do documento = id da entidade), mais `meta/settings`
   (dados da loja) e `meta/counters` (próximos nº de OS e de venda). Nunca
   um único documento com o JSON inteiro: dois computadores editando
-  entidades diferentes nunca se sobrescrevem. Edições simultâneas **na
-  mesma** entidade resolvem por último-a-escrever no documento dela.
+  entidades diferentes nunca se sobrescrevem. O diff de cada mudança
+  distingue: documento novo vai inteiro (`setDoc`); documento existente
+  vai só com os campos alterados (`updateDoc`, "patch"); baixa de estoque
+  vai como delta, aplicado com `FieldValue.increment()` (atômico). Edições
+  simultâneas **na mesma entidade e no mesmo campo** resolvem por
+  último-a-escrever; edições em campos diferentes da mesma entidade não
+  se sobrescrevem mais. Duas baixas de estoque do mesmo produto ao mesmo
+  tempo somam (nenhum decremento se perde).
+- **Fila offline:** os diffs que não puderam ser enviados (sem internet)
+  ficam numa fila FIFO persistida no `localStorage`
+  (`kactus-pdv-outbox-v1`), que sobrevive ao reload da aba; o envio retenta
+  sozinho e cada diff só sai da fila depois de aplicado no servidor (não é
+  reenviado). Limitação conhecida: se a aba recarregar no intervalo entre
+  o servidor aplicar um delta de estoque e a fila ser salva, o delta pode
+  ser aplicado duas vezes na volta (janela de milissegundos); reenvios de
+  `setDoc`/`updateDoc` são idempotentes e não têm esse risco.
 - **Números de OS e de venda:** reservados por transação atômica no
   `meta/counters`, para dois computadores nunca criarem duas OS com o
   mesmo número. Sem nuvem (offline), o app usa o contador local como
@@ -80,11 +102,14 @@ internet voltar.
 - **Migração:** na primeira abertura com a nuvem, se ela estiver vazia o
   app envia os dados do aparelho uma vez; se ela já tiver dados, a nuvem
   prevalece e o aparelho vira cache. O backup JSON (exportar/importar)
-  continua funcionando como antes.
-- **Auth:** autenticação anônima do Firebase. As regras (`firestore.rules`,
-  no repo) só permitem leitura/escrita para usuário autenticado. O
-  controle por perfil (admin/caixa/técnico) continua sendo o PIN dentro do
-  app — as regras só impedem acesso de fora do app.
+  continua funcionando como antes. Vendas antigas com `orderId` guardando
+  o número da OS (em vez do id) são migradas na carga: o número é
+  resolvido para o id da OS de mesmo número.
+- **Auth:** login pelo servidor (POST /api/login, PIN verificado contra
+  hash scrypt) e entrada no Firebase com custom token; não há mais login
+  anônimo. As regras (`firestore.rules`, no repo) só permitem
+  leitura/escrita para usuário autenticado com o custom token. O controle
+  por perfil (admin/caixa/técnico) continua sendo feito no app.
 - **Config:** variáveis `VITE_FIREBASE_*` no Vercel (apiKey, authDomain,
   projectId, storageBucket, messagingSenderId, appId). Sem elas, a nuvem
   fica desligada e o app funciona só com localStorage, como antes.
