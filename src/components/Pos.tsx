@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
-import { brl, fmtDateTime, orderTotal, uid } from '../store';
+import { brl, canSeeProduct, fmtDateTime, orderTotal, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -34,10 +34,11 @@ export default function Pos({
 
   const readyOrders = db.orders.filter((o) => o.status === 'Pronto' && !o.paid);
 
+  // PDV separado por perfil: atendente/caixa só vende acessórios; admin vê tudo.
   const products = useMemo(() => {
     const q = search.toLowerCase();
-    return db.products.filter((p) => !q || p.name.toLowerCase().includes(q));
-  }, [db.products, search]);
+    return db.products.filter((p) => canSeeProduct(p, user.role) && (!q || p.name.toLowerCase().includes(q)));
+  }, [db.products, search, user.role]);
 
   // Atalhos: "/" foca a busca, Ctrl+Enter finaliza a venda
   useEffect(() => {
