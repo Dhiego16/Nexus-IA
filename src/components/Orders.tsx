@@ -85,6 +85,7 @@ export default function Orders({
         message,
         status: 'pendente',
         createdAt: new Date().toISOString(),
+        createdBy: { id: user.id, name: user.name },
       });
     });
   }
