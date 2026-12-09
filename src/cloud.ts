@@ -29,12 +29,14 @@ import {
   doc,
   getDocFromServer,
   getDocsFromServer,
+  increment,
   initializeFirestore,
   onSnapshot,
   persistentLocalCache,
   persistentMultipleTabManager,
   runTransaction,
   setDoc,
+  updateDoc,
   type Firestore,
 } from 'firebase/firestore';
 import type { DB } from './types';
@@ -45,11 +47,15 @@ import {
   decideMigration,
   diffDB,
   diffIsEmpty,
+  diffToWrites,
   docsToDb,
   emptyCloudDocs,
   META_COUNTERS_ID,
   META_SETTINGS_ID,
   nextCounterValue,
+  OUTBOX_STORAGE_KEY,
+  parseOutbox,
+  serializeOutbox,
   type CloudDocs,
   type Diff,
 } from './cloudSync';
@@ -133,6 +139,16 @@ export function reserveSaleNumber(localValue: number): Promise<number | null> {
   return activeHandle ? activeHandle.reserveNumber('sale', localValue) : Promise.resolve(null);
 }
 
+/** Lê a fila offline persistida (Fase 2, item 2f): localStorage corrompido
+ * ou indisponível volta como fila vazia, nunca trava a abertura. */
+function loadPersistedOutbox(): Diff[] {
+  try {
+    return parseOutbox(localStorage.getItem(OUTBOX_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
 async function fetchAllFromServer(fs: Firestore): Promise<CloudDocs> {
   const docs = emptyCloudDocs();
   const snaps = await Promise.all(
@@ -190,19 +206,64 @@ export async function initCloud(opts: {
   };
 
   // Fila de diffs que falharam (ex.: sem internet): tenta de novo sozinha.
-  const outbox: Diff[] = [];
+  // Fase 2 (2f): a fila é persistida no localStorage (chave versionada
+  // 'kactus-pdv-outbox-v1') para sobreviver ao reload da aba — antes ela
+  // vivia só em memória e se perdia. Carrega na inicialização e salva a
+  // cada push/flush. FIFO: o flush remove do início após o sucesso, então
+  // um diff só some da fila depois de aplicado (não é reenviado).
+  const outbox: Diff[] = loadPersistedOutbox();
   let flushing = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-  async function applyDiff(d: Diff): Promise<void> {
-    for (const u of d.upserts) {
-      await setDoc(doc(fs, u.collection, u.id), {
-        ...u.data,
-        updatedAt: Date.now(),
-      });
+  function persistOutbox(): void {
+    try {
+      localStorage.setItem(OUTBOX_STORAGE_KEY, serializeOutbox(outbox));
+    } catch {
+      // localStorage indisponível (ex.: modo privado): a fila segue só em
+      // memória nesta sessão; nada trava por causa disso.
     }
-    for (const del of d.deletes) {
-      await deleteDoc(doc(fs, del.collection, del.id));
+  }
+
+  /**
+   * Aplica um diff na nuvem seguindo o plano de escritas (cloudSync):
+   * doc novo → setDoc inteiro; patch → updateDoc só dos campos alterados;
+   * delta de estoque → updateDoc com FieldValue.increment() (atômico: dois
+   * PCs baixando o mesmo produto não perdem um decremento); delete →
+   * deleteDoc. Limitação documentada no README: se a aba recarregar no
+   * intervalo entre o servidor aplicar um delta e a fila ser salva, o
+   * delta pode ser aplicado duas vezes na volta.
+   */
+  async function applyDiff(d: Diff): Promise<void> {
+    for (const w of diffToWrites(d)) {
+      const ref = doc(fs, w.collection, w.id);
+      if (w.kind === 'set') {
+        await setDoc(ref, { ...w.data, updatedAt: Date.now() });
+      } else if (w.kind === 'update') {
+        try {
+          await updateDoc(ref, { ...w.data, updatedAt: Date.now() });
+        } catch (e) {
+          if ((e as { code?: string })?.code !== 'not-found') throw e;
+          // O doc foi apagado em outro aparelho entre a edição e o envio:
+          // recria com merge dos campos do patch em vez de travar a fila
+          // para sempre (o comportamento antigo, setDoc do doc inteiro,
+          // também ressuscitaria o doc — aqui ao menos só voltam os
+          // campos alterados).
+          await setDoc(ref, { ...w.data, updatedAt: Date.now() }, { merge: true });
+        }
+      } else if (w.kind === 'increment') {
+        try {
+          await updateDoc(ref, { [w.field]: increment(w.delta), updatedAt: Date.now() });
+        } catch (e) {
+          if ((e as { code?: string })?.code !== 'not-found') throw e;
+          // Doc do produto sumiu no servidor (excluído em outro aparelho):
+          // não há base para aplicar o delta; descarta e segue — a fila
+          // não pode travar por um produto que não existe mais (o
+          // snapshot vai remover o produto deste aparelho também).
+          console.warn(`[cloud] delta de estoque do produto ${w.id} descartado: doc não existe na nuvem.`);
+        }
+      } else {
+        await deleteDoc(ref);
+      }
     }
     if (d.settings !== null) {
       await setDoc(doc(fs, 'meta', META_SETTINGS_ID), { ...d.settings });
@@ -218,6 +279,7 @@ export async function initCloud(opts: {
         try {
           await applyDiff(d);
           outbox.shift();
+          persistOutbox();
         } catch {
           break;
         }
@@ -235,6 +297,7 @@ export async function initCloud(opts: {
     const d = diffDB(prev, next);
     if (diffIsEmpty(d)) return;
     outbox.push(d);
+    persistOutbox();
     void flushOutbox();
   }
 
@@ -381,6 +444,9 @@ export async function initCloud(opts: {
     ready = true;
     rebuild();
   }
+  // Diffs que ficaram na fila persistida (aba recarregada offline, item
+  // 2f): tenta enviar agora que a nuvem iniciou.
+  void flushOutbox();
 
   const handle: CloudHandle = {
     pushDiff,
