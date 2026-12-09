@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
+import { brl, buildNotificationMessage, fmtDateTime, fmtExpectedDate, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -147,7 +147,7 @@ export default function Orders({
                 <td>{o.defect}</td>
                 <td>{techName(o.technicianId)}</td>
                 <td><span className={statusPill(o.status)}>{o.status}</span></td>
-                <td>{fmtDate(o.expectedDate)}</td>
+                <td>{fmtExpectedDate(o.expectedDate)}</td>
                 <td className="num">{brl(orderTotal(o))}</td>
                 <td>{o.paid ? 'Sim' : 'Não'}</td>
                 <td>{fmtDateTime(o.createdAt)}</td>
@@ -192,7 +192,7 @@ function PrintDocPreview({ order, customerName }: { order: ServiceOrder; custome
     <div style={{ fontSize: 14 }}>
       <p><strong>OS #{order.number}</strong> — {customerName}</p>
       <p>{order.deviceBrand} {order.deviceModel} — {order.defect}</p>
-      <p>Status: {order.status} • Previsão: {fmtDate(order.expectedDate)}</p>
+      <p>Status: {order.status} • Previsão: {fmtExpectedDate(order.expectedDate)}</p>
       <p>Mão de obra: {brl(order.laborCost)} • Peças: {order.parts.map((p) => `${p.qty}x ${p.name}`).join(', ') || '—'}</p>
       <p><strong>Total: {brl(orderTotal(order))}</strong></p>
       <p className="muted small">A prévia acima é um resumo. O documento impresso sai com logo, endereço, WhatsApp e garantia no formato escolhido.</p>
@@ -329,7 +329,16 @@ function OrderForm({
           </div>
           <div className="field"><label>Defeito relatado</label><textarea rows={2} value={defect} onChange={(e) => setDefect(e.target.value)} placeholder="Ex.: tela trincada, não liga, bateria viciada…" /></div>
           <div className="grid-2">
-            <div className="field"><label>Previsão de entrega</label><input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></div>
+            <div className="field">
+              <label>Previsão de entrega</label>
+              <input type="datetime-local" value={toDatetimeLocalValue(expected)} onChange={(e) => setExpected(normalizeExpectedDate(e.target.value))} />
+              <div className="small" style={{ marginTop: 4 }}>
+                <button type="button" className="link-btn" onClick={() => setExpected(quickExpectedDate(40))}>+40 min</button>{' '}
+                <button type="button" className="link-btn" onClick={() => setExpected(quickExpectedDate(60))}>+1h</button>{' '}
+                <button type="button" className="link-btn" onClick={() => setExpected(quickExpectedDate(120))}>+2h</button>
+                <span className="muted"> · hora 00:00 = o dia inteiro</span>
+              </div>
+            </div>
             <div className="field"><label>Mão de obra (R$)</label><input type="number" min={0} step="0.01" value={labor || ''} onChange={(e) => setLabor(Number(e.target.value))} /></div>
           </div>
           {error && <p className="error">{error}</p>}
@@ -398,6 +407,13 @@ function OrderDetail({
     onClose();
   }
 
+  /** Botões rápidos da previsão: gravam na hora, como o input de data/hora. */
+  function setExpectedQuick(minutes: number) {
+    const v = quickExpectedDate(minutes);
+    update((d) => { const o = d.orders.find((x) => x.id === order.id); if (o) o.expectedDate = v; });
+    onChanged({ ...live, expectedDate: v });
+  }
+
   function addPart() {
     const p = db.products.find((x) => x.id === partId);
     if (!p || partQty < 1) return;
@@ -449,7 +465,16 @@ function OrderDetail({
               {db.users.filter((u) => u.role === 'tecnico' || u.role === 'admin').map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
           </div>
-          <div className="field"><label>Previsão</label><input type="date" value={order.expectedDate} onChange={(e) => { const v = e.target.value; update((d) => { const o = d.orders.find((x) => x.id === order.id); if (o) o.expectedDate = v; }); onChanged({ ...live, expectedDate: v }); }} /></div>
+          <div className="field">
+            <label>Previsão</label>
+            <input type="datetime-local" value={toDatetimeLocalValue(order.expectedDate)} onChange={(e) => { const v = normalizeExpectedDate(e.target.value); update((d) => { const o = d.orders.find((x) => x.id === order.id); if (o) o.expectedDate = v; }); onChanged({ ...live, expectedDate: v }); }} />
+            <div className="small" style={{ marginTop: 4 }}>
+              <button type="button" className="link-btn" onClick={() => setExpectedQuick(40)}>+40 min</button>{' '}
+              <button type="button" className="link-btn" onClick={() => setExpectedQuick(60)}>+1h</button>{' '}
+              <button type="button" className="link-btn" onClick={() => setExpectedQuick(120)}>+2h</button>
+              <span className="muted"> · hora 00:00 = o dia inteiro</span>
+            </div>
+          </div>
         </div>
         <div className="field"><label>Defeito relatado</label><textarea rows={2} value={order.defect} readOnly /></div>
         <div className="grid-2">
