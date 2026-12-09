@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, whatsappLink } from '../store';
+import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -245,14 +245,20 @@ function OrderForm({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
+    // Validação ANTES de criar o cliente novo (Fase 2, item 2c): antes o
+    // cliente era criado primeiro e ficava órfão quando marca, modelo ou
+    // defeito falhavam na validação. A ordem das checagens está em
+    // validateOrderForm (store.ts).
+    const err = validateOrderForm({
+      brand, model, defect,
+      customerId, newName, newPhone,
+    });
+    if (err) { setError(err); return; }
     let cid = customerId;
     if (customerId === '__new__') {
-      if (!newName.trim() || !newPhone.trim()) { setError('Informe nome e telefone do cliente.'); return; }
       cid = uid();
       update((d) => { d.customers.push({ id: cid, name: newName.trim(), phone: newPhone.trim(), createdAt: new Date().toISOString() }); });
     }
-    if (!cid) { setError('Selecione ou cadastre um cliente.'); return; }
-    if (!brand.trim() || !model.trim() || !defect.trim()) { setError('Informe marca, modelo e defeito do aparelho.'); return; }
     setSaving(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
     // nunca criarem duas OS com o mesmo número. Sem nuvem (offline), usa
