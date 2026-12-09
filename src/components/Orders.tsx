@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, buildNotificationMessage, fmtDateTime, fmtExpectedDate, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
+import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
-import { alertPopup } from '../popupQueue';
+import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 function statusPill(s: OrderStatus): string {
@@ -146,7 +146,7 @@ export default function Orders({
                 <td>{o.deviceBrand} {o.deviceModel}</td>
                 <td>{o.defect}</td>
                 <td>{techName(o.technicianId)}</td>
-                <td><span className={statusPill(o.status)}>{o.status}</span></td>
+                <td><span className={statusPill(o.status)}>{o.status}</span>{isDeliveredUnpaid(o) && <span className="pill red" style={{ marginLeft: 6 }}>Não paga</span>}</td>
                 <td>{fmtExpectedDate(o.expectedDate)}</td>
                 <td className="num">{brl(orderTotal(o))}</td>
                 <td>{o.paid ? 'Sim' : 'Não'}</td>
@@ -325,7 +325,9 @@ function OrderForm({
             <div className="field"><label>Marca</label><input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Samsung, Apple…" /></div>
             <div className="field"><label>Modelo</label><input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Galaxy A14, iPhone 11…" /></div>
             <div className="field"><label>IMEI (opcional)</label><input value={imei} onChange={(e) => setImei(e.target.value)} /></div>
-            <div className="field"><label>Senha do aparelho</label><input value={devicePassword} onChange={(e) => setDevicePassword(e.target.value)} /></div>
+            {canSeeDevicePassword(user.role) && (
+              <div className="field"><label>Senha do aparelho</label><input value={devicePassword} onChange={(e) => setDevicePassword(e.target.value)} /></div>
+            )}
           </div>
           <div className="field"><label>Defeito relatado</label><textarea rows={2} value={defect} onChange={(e) => setDefect(e.target.value)} placeholder="Ex.: tela trincada, não liga, bateria viciada…" /></div>
           <div className="grid-2">
@@ -373,6 +375,7 @@ function OrderDetail({
 }) {
   const [diagnosis, setDiagnosis] = useState(order.diagnosis);
   const [serviceDone, setServiceDone] = useState(order.serviceDone);
+  const [devicePassword, setDevicePassword] = useState(order.devicePassword);
   const [labor, setLabor] = useState(order.laborCost);
   const [discount, setDiscount] = useState(order.discount);
   const [notes, setNotes] = useState(order.internalNotes);
@@ -393,14 +396,26 @@ function OrderDetail({
   }, []);
 
   const customer = db.customers.find((c) => c.id === order.customerId);
-  const live: ServiceOrder = { ...order, status, diagnosis, serviceDone, laborCost: labor, discount, internalNotes: notes, technicianId };
+  const live: ServiceOrder = { ...order, status, diagnosis, serviceDone, devicePassword, laborCost: labor, discount, internalNotes: notes, technicianId };
 
-  function save() {
+  async function save() {
+    // Fase 3 (3b): entregar sem pagamento tira a OS da lista "Cobrar OS"
+    // sem avisar — pede confirmação e deixa voltar atrás.
+    if (status === 'Entregue' && order.status !== 'Entregue') {
+      const warn = deliveredUnpaidWarning({ number: order.number, status, paid: order.paid }, orderTotal(live));
+      if (warn && !(await confirmPopup(warn))) return;
+    }
+    // Fase 3 (3d/3f): trava de interface — diagnóstico e senha do aparelho
+    // vindos da UI de caixa não são gravados (o campo já vem travado na
+    // tela; aqui é a garantia no salvamento). A trava é só de interface:
+    // as regras do Firestore permitem escrita de OS para os três perfis.
+    const diagToSave = canEditDiagnosis(user.role) ? diagnosis : order.diagnosis;
+    const pwdToSave = canSeeDevicePassword(user.role) ? devicePassword : order.devicePassword;
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
-      if (o) { o.diagnosis = diagnosis; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
+      if (o) { o.diagnosis = diagToSave; o.devicePassword = pwdToSave; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
     });
-    onChanged(live);
+    onChanged({ ...live, diagnosis: diagToSave, devicePassword: pwdToSave });
     // Se o status mudou, o aviso sai agora, com a OS já editada (valor final).
     if (status !== order.status) onStatusChange(live, status);
     // Salvar fecha o modal (bug reportado pelo Dhiego: só fechava em "Fechar")
@@ -477,8 +492,15 @@ function OrderDetail({
           </div>
         </div>
         <div className="field"><label>Defeito relatado</label><textarea rows={2} value={order.defect} readOnly /></div>
+        <div className="field"><label>Senha do aparelho</label>
+          {canSeeDevicePassword(user.role) ? (
+            <input value={devicePassword} onChange={(e) => setDevicePassword(e.target.value)} placeholder="Senha para desbloquear o aparelho" />
+          ) : (
+            <input value={order.devicePassword ? '••••••••' : ''} readOnly placeholder="Oculta para o perfil caixa" />
+          )}
+        </div>
         <div className="grid-2">
-          <div className="field"><label>Diagnóstico do técnico</label><textarea rows={2} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} /></div>
+          <div className="field"><label>Diagnóstico do técnico</label><textarea rows={2} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} readOnly={!canEditDiagnosis(user.role)} placeholder={canEditDiagnosis(user.role) ? '' : 'Só o técnico ou o dono edita o diagnóstico.'} /></div>
           <div className="field"><label>Serviço executado</label><textarea rows={2} value={serviceDone} onChange={(e) => setServiceDone(e.target.value)} /></div>
         </div>
         <h3>Peças do estoque (baixa automática)</h3>
@@ -506,6 +528,7 @@ function OrderDetail({
         </div>
         <div className="field"><label>Observações internas (não aparecem para o cliente)</label><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         <p className="small">Pagamento: <strong>{order.paid ? `Pago (${order.paymentMethod})` : 'A receber — cobre no PDV em “Cobrar OS”'}</strong></p>
+        {isDeliveredUnpaid(order) && <p className="error">OS entregue sem pagamento — ela não aparece mais em “Cobrar OS”. Registre o recebimento (venda avulsa no PDV) ou cobre o cliente.</p>}
         {customer?.phone && (
           <p className="small"><a href={whatsappLink(customer.phone, buildNotificationMessage(db.settings, live, customer.name, live.status))} target="_blank" rel="noreferrer">Abrir WhatsApp do cliente com a mensagem do status atual</a></p>
         )}
