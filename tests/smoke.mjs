@@ -72,8 +72,12 @@ assert.ok(store.whatsappLink('(62) 99128-2841', 'oi').startsWith('https://wa.me/
 const expected = 100 + 200 + 50 - 30 - 20;
 assert.equal(expected, 300);
 
-// 8. Template de "Entregue" cita a garantia de 3 meses
-assert.match(settings.templates['Entregue'], /3 meses/);
+// 8. Template de "Entregue" usa {garantia} e rende "3 meses" com o padrão
+assert.match(settings.templates['Entregue'], /\{garantia\}/);
+assert.match(store.buildNotificationMessage(settings, {
+  number: 1001, deviceBrand: 'Samsung', deviceModel: 'A14',
+  expectedDate: '2026-12-09', laborCost: 100, parts: [], discount: 0,
+}, 'Maria', 'Entregue'), /3 meses/);
 
 // 9. phoneMatches: completo, últimos 8 dígitos, vazio e curto nunca conferem
 assert.equal(store.phoneMatches('(62) 99128-2841', '(62) 99128-2841'), true);
