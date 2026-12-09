@@ -1,6 +1,6 @@
 import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
-import { brl, fmtDate, fmtDateTime, orderTotal } from '../store';
+import { brl, fmtDateTime, fmtExpectedDate, orderTotal } from '../store';
 
 export type PrintFormat = 'thermal-80' | 'thermal-58' | 'a4';
 
@@ -41,7 +41,7 @@ export function PrintDoc({
           {order.diagnosis && <div>Diagnóstico: {order.diagnosis}</div>}
           {order.serviceDone && <div>Serviço: {order.serviceDone}</div>}
           <div>Status: {order.status}</div>
-          <div>Previsão: {fmtDate(order.expectedDate)}</div>
+          <div>Previsão: {fmtExpectedDate(order.expectedDate)}</div>
           <hr />
           <table>
             <tbody>
