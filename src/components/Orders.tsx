@@ -462,7 +462,7 @@ function OrderDetail({
         <div className="toolbar" style={{ marginTop: 10 }}>
           <select value={partId} onChange={(e) => setPartId(e.target.value)}>
             <option value="">Escolher peça do estoque…</option>
-            {db.products.map((p) => <option key={p.id} value={p.id}>{p.name} — {brl(p.price)} (estoque: {p.stock})</option>)}
+            {(user.role === 'tecnico' ? db.products.filter((p) => p.category === 'peca') : db.products).map((p) => <option key={p.id} value={p.id}>{p.name} — {brl(p.price)} (estoque: {p.stock})</option>)}
           </select>
           <input type="number" min={1} value={partQty} onChange={(e) => setPartQty(Number(e.target.value))} style={{ width: 90 }} />
           <button className="btn secondary" onClick={addPart}>Adicionar peça</button>
