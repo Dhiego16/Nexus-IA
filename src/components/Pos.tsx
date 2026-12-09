@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
-import { brl, canSeeProduct, fmtDateTime, orderTotal, uid } from '../store';
+import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, fmtDateTime, orderTotal, saleOrderNumbers, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -57,6 +57,9 @@ export default function Pos({
     const p = db.products.find((x) => x.id === productId);
     if (!p) return;
     if (p.stock <= 0) { void alertPopup(`Sem estoque de ${p.name}.`); return; }
+    // Não deixa o carrinho passar do estoque nem clicando no produto de novo.
+    const inCart = cart.find((i) => i.productId === productId);
+    if (inCart && inCart.qty + 1 > p.stock) { void alertPopup(`Só há ${p.stock} un. de ${p.name} em estoque.`); return; }
     setCart((c) => {
       const ex = c.find((i) => i.productId === productId);
       if (ex) return c.map((i) => (i.productId === productId ? { ...i, qty: i.qty + 1 } : i));
@@ -64,7 +67,18 @@ export default function Pos({
     });
   }
 
-  function setQty(productId: string | null, name: string, delta: number) {
+  async function setQty(productId: string | null, name: string, delta: number) {
+    // O botão + não deixa passar do estoque (Fase 2, item 2d): o estoque
+    // pode ter baixado em outro aparelho depois que o item entrou no
+    // carrinho. Itens sem productId (avulso, peças de OS) não têm estoque.
+    if (delta > 0 && productId) {
+      const item = cart.find((i) => i.productId === productId && i.name === name);
+      const p = db.products.find((x) => x.id === productId);
+      if (item && p && item.qty + delta > p.stock) {
+        await alertPopup(`Só há ${p.stock} un. de ${p.name} em estoque.`);
+        return;
+      }
+    }
     setCart((c) =>
       c
         .map((i) => (i.productId === productId && i.name === name ? { ...i, qty: i.qty + delta } : i))
@@ -82,17 +96,21 @@ export default function Pos({
   function chargeOrder(orderId: string) {
     const o = db.orders.find((x) => x.id === orderId);
     if (!o) return;
-    if (cart.some((i) => i.name.startsWith(`OS #${o.number} `))) {
+    // A OS já está no carrinho quando algum item carrega o id dela (antes
+    // era pelo nome "OS #N ...", frágil e incapaz de achar a segunda OS).
+    if (cart.some((i) => i.orderId === orderId)) {
       void alertPopup(`A OS #${o.number} já está no carrinho.`);
       return;
     }
     const customer = db.customers.find((c) => c.id === o.customerId);
     // As peças da OS já tiveram baixa de estoque quando entraram na OS:
     // por isso entram no carrinho com productId null, para a venda NÃO
-    // baixar o estoque uma segunda vez.
+    // baixar o estoque uma segunda vez. Todos os itens da OS carregam o
+    // id dela (SaleItem.orderId), para o fechamento marcar TODAS as OS do
+    // carrinho como pagas/entregues (Fase 2, item 2b).
     const items: SaleItem[] = [
-      { productId: null, name: `OS #${o.number} — ${o.deviceBrand} ${o.deviceModel} (mão de obra)`, price: o.laborCost, qty: 1 },
-      ...o.parts.map((p) => ({ productId: null, name: `${p.name} (peça da OS #${o.number})`, price: p.price, qty: p.qty })),
+      { productId: null, name: `OS #${o.number} — ${o.deviceBrand} ${o.deviceModel} (mão de obra)`, price: o.laborCost, qty: 1, orderId: o.id },
+      ...o.parts.map((p) => ({ productId: null, name: `${p.name} (peça da OS #${o.number})`, price: p.price, qty: p.qty, orderId: o.id })),
     ];
     // Acrescenta ao carrinho em vez de substituir: o que já estava lá não se perde.
     setCart((c) => [...c, ...items]);
@@ -103,15 +121,27 @@ export default function Pos({
   async function finishSale() {
     if (cart.length === 0 || finishing) return;
     if (payment === 'Dinheiro' && received < total) { await alertPopup('Valor recebido menor que o total.'); return; }
+    // Rechecagem de estoque antes de baixar (Fase 2, item 2d): o estoque
+    // pode ter mudado em outro aparelho depois que o item entrou no
+    // carrinho. Aborta a venda com aviso em vez de zerar/vender no negativo.
+    const problem = cartStockProblem(cart, db.products);
+    if (problem) {
+      await alertPopup(`Estoque insuficiente de ${problem.name} (disponível: ${problem.available}, no carrinho: ${problem.needed}). Remova o item ou diminua a quantidade.`);
+      return;
+    }
     setFinishing(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
     // nunca criarem duas vendas com o mesmo número. Sem nuvem (offline),
     // usa o contador local como antes.
     const reserved = await reserveSaleNumber(db.nextSaleNumber);
     const number = reserved ?? db.nextSaleNumber;
-    // A OS cobrada é identificada pelo item de mão de obra "OS #N"
-    const osMatch = cart.find((i) => i.name.startsWith('OS #'));
-    const osNumber = osMatch ? Number(osMatch.name.match(/#(\d+)/)?.[1]) : null;
+    // TODAS as OS do carrinho, pelo id guardado no item (Fase 2, item 2b)
+    // — antes só a primeira era achada pelo nome "OS #N" e as outras
+    // ficavam em aberto. Sale.orderId é o id da primeira (compatibilidade)
+    // e orderIds guarda a lista. O cliente da venda é o da primeira OS;
+    // se o carrinho tiver OS de clientes diferentes, vale o primeiro.
+    const orderIds = collectSaleOrderIds(cart);
+    const firstOrder = orderIds.length > 0 ? db.orders.find((o) => o.id === orderIds[0]) : undefined;
     const sale: Sale = {
       id: uid(),
       number,
@@ -121,8 +151,9 @@ export default function Pos({
       total,
       paymentMethod: payment,
       change,
-      orderId: osNumber ? String(osNumber) : null,
-      customerId: null,
+      orderId: orderIds[0] ?? null,
+      orderIds,
+      customerId: firstOrder?.customerId ?? null,
       cashier: user.name,
       createdAt: new Date().toISOString(),
     };
@@ -135,8 +166,8 @@ export default function Pos({
           if (p) p.stock = Math.max(0, p.stock - item.qty);
         }
       }
-      if (osNumber) {
-        const o = d.orders.find((x) => x.number === osNumber);
+      for (const oid of orderIds) {
+        const o = d.orders.find((x) => x.id === oid);
         if (o) {
           o.paid = true;
           o.paymentMethod = payment;
@@ -253,7 +284,7 @@ export default function Pos({
 
       {printSale && (
         <>
-          <PrintDoc format={printFormat} settings={db.settings} sale={printSale} />
+          <PrintDoc format={printFormat} settings={db.settings} sale={printSale} orderNumbers={saleOrderNumbers(printSale, db.orders)} />
           <PrintPreview title={`Imprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintSale(null)}>
             <p>Venda #{printSale.number} — Total <strong>{brl(printSale.total)}</strong> ({printSale.paymentMethod})</p>
             <p className="muted small">O documento impresso sai com logo, endereço, WhatsApp e garantia de {db.settings.warrantyMonths} meses no formato escolhido.</p>
