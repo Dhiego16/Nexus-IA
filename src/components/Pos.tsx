@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
 import { brl, fmtDateTime, orderTotal, uid } from '../store';
+import { reserveSaleNumber } from '../cloud';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Pos({
@@ -22,6 +23,8 @@ export default function Pos({
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
   const [printSale, setPrintSale] = useState<Sale | null>(null);
+  // Trava contra duplo envio enquanto o número da venda é reservado na nuvem.
+  const [finishing, setFinishing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
@@ -95,15 +98,21 @@ export default function Pos({
     alert(`OS #${o.number} carregada no carrinho (${customer?.name || ''}). Finalize a venda para marcar a OS como paga e entregue.`);
   }
 
-  function finishSale() {
-    if (cart.length === 0) return;
+  async function finishSale() {
+    if (cart.length === 0 || finishing) return;
     if (payment === 'Dinheiro' && received < total) { alert('Valor recebido menor que o total.'); return; }
+    setFinishing(true);
+    // Reserva o número na nuvem (transação atômica) para dois computadores
+    // nunca criarem duas vendas com o mesmo número. Sem nuvem (offline),
+    // usa o contador local como antes.
+    const reserved = await reserveSaleNumber(db.nextSaleNumber);
+    const number = reserved ?? db.nextSaleNumber;
     // A OS cobrada é identificada pelo item de mão de obra "OS #N"
     const osMatch = cart.find((i) => i.name.startsWith('OS #'));
     const osNumber = osMatch ? Number(osMatch.name.match(/#(\d+)/)?.[1]) : null;
     const sale: Sale = {
       id: uid(),
-      number: db.nextSaleNumber,
+      number,
       items: cart,
       subtotal,
       discount,
@@ -117,7 +126,7 @@ export default function Pos({
     };
     update((d) => {
       d.sales.push(sale);
-      d.nextSaleNumber += 1;
+      d.nextSaleNumber = Math.max(d.nextSaleNumber + 1, number + 1);
       for (const item of cart) {
         if (item.productId) {
           const p = d.products.find((x) => x.id === item.productId);
@@ -139,6 +148,7 @@ export default function Pos({
     setCart([]);
     setDiscount(0);
     setReceived(0);
+    setFinishing(false);
   }
 
   return (
@@ -224,7 +234,7 @@ export default function Pos({
                 </div>
               )}
               <div className="total-row"><span>Total</span><span>{brl(total)}</span></div>
-              <button className="btn success block" style={{ marginTop: 12 }} onClick={finishSale}>Fechar venda <kbd>Ctrl</kbd>+<kbd>Enter</kbd></button>
+              <button className="btn success block" style={{ marginTop: 12 }} onClick={finishSale} disabled={finishing}>{finishing ? 'Fechando…' : <>Fechar venda <kbd>Ctrl</kbd>+<kbd>Enter</kbd></>}</button>
               <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setCart([]); setDiscount(0); }}>Limpar carrinho</button>
             </>
           )}
