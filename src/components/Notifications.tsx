@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DB, OrderStatus, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { fmtDateTime, roleLabel, uid, whatsappLink } from '../store';
+import { fmtDateTime, roleLabel, todayISO, uid, whatsappLink } from '../store';
 import { getIdToken } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 
@@ -74,7 +74,7 @@ export default function Notifications({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `kactus-pdv-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `kactus-pdv-backup-${todayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -191,7 +191,7 @@ export default function Notifications({
       {tab === 'modelos' && (
         <div className="panel">
           <h2>Modelos de mensagem</h2>
-          <p className="muted">Variáveis disponíveis: {'{nome}'} {'{aparelho}'} {'{os}'} {'{status}'} {'{valor}'} {'{previsao}'} {'{loja}'} {'{endereco}'} {'{whatsapp}'}</p>
+          <p className="muted">Variáveis disponíveis: {'{nome}'} {'{aparelho}'} {'{os}'} {'{status}'} {'{valor}'} {'{previsao}'} {'{garantia}'} {'{loja}'} {'{endereco}'} {'{whatsapp}'} — {'{garantia}'} é a garantia da loja em meses (ex.: “3 meses”).</p>
           {ORDER_STATUSES.map((s: OrderStatus) => (
             <div className="field" key={s}>
               <label>{s}</label>
