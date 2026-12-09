@@ -3,7 +3,7 @@
 // que o servidor devolve. Nunca recebe o db, nunca chama initCloud.
 import { useState } from 'react';
 import { ORDER_STATUSES } from '../types';
-import { brl, fmtDate } from '../store';
+import { brl, fmtDate, fmtExpectedDate } from '../store';
 
 interface PublicStatus {
   number: number;
@@ -72,7 +72,7 @@ export default function StatusLookup() {
         {order && (
           <div style={{ marginTop: 20 }}>
             <h2 style={{ margin: '0 0 4px' }}>OS #{order.number}</h2>
-            <p className="muted">{order.deviceBrand} {order.deviceModel} • Previsão: {fmtDate(order.expectedDate)}</p>
+            <p className="muted">{order.deviceBrand} {order.deviceModel} • Previsão: {fmtExpectedDate(order.expectedDate)}</p>
             <ul className="timeline">
               {ORDER_STATUSES.map((s) => {
                 const idx = ORDER_STATUSES.indexOf(s);
