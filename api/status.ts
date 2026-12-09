@@ -10,10 +10,10 @@
 //
 // Limite simples por IP (20 consultas/minuto por IP, em memória — ver
 // _lib/rateLimit.ts para a limitação documentada).
-import { getAdmin, type AdminDeps } from './_lib/admin';
-import { phoneMatches } from './_lib/phone';
-import { clientIp, readJsonBody, send, type ApiRequest, type ApiResponse } from './_lib/http';
-import { rateLimited } from './_lib/rateLimit';
+import { getAdmin, type AdminDeps } from './_lib/admin.js';
+import { phoneMatches } from './_lib/phone.js';
+import { clientIp, readJsonBody, send, type ApiRequest, type ApiResponse } from './_lib/http.js';
+import { rateLimited } from './_lib/rateLimit.js';
 
 export const STATUS_RATE_LIMIT = 20;
 export const STATUS_RATE_WINDOW_MS = 60 * 1000;
