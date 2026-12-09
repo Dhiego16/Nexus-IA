@@ -1,4 +1,4 @@
-import type { DB, OrderStatus, Settings } from './types';
+import type { DB, OrderStatus, Settings, User } from './types';
 
 const KEY = 'kactus-pdv-db-v1';
 
@@ -272,4 +272,17 @@ export function roleLabel(role: string): string {
   if (role === 'admin') return 'Admin / Dono';
   if (role === 'caixa') return 'Atendente / Caixa';
   return 'Técnico';
+}
+
+/** Login padrão de PDV: busca o usuário pelo NOME digitado (sem diferenciar
+ * maiúsculas/minúsculas e ignorando espaços nas bordas) e confere a senha
+ * (o PIN atual do usuário). Retorna null quando o usuário não existe ou a
+ * senha não bate — sem revelar qual dos dois falhou. Se houver dois usuários
+ * com o mesmo nome, vale o primeiro encontrado. */
+export function findUserForLogin(users: User[], username: string, pin: string): User | null {
+  const typed = username.trim().toLocaleLowerCase('pt-BR');
+  if (!typed) return null;
+  const u = users.find((x) => x.name.trim().toLocaleLowerCase('pt-BR') === typed);
+  if (!u) return null;
+  return u.pin === pin.trim() ? u : null;
 }
