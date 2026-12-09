@@ -1,0 +1,45 @@
+// Regras do Firestore do PDV Kactu's (projeto kactus-pdv).
+// Publicar no console do Firebase: Firestore Database → Regras → colar
+// este arquivo inteiro → Publicar.
+//
+// Só quem está autenticado (o app usa autenticação anônima do Firebase)
+// pode ler e escrever. Sem login anônimo, nada passa — é por isso que a
+// autenticação anônima precisa estar habilitada no console (Authentication
+// → Sign-in method → Anonymous → Ativar).
+//
+// Não há regra por perfil (admin/caixa/técnico): o controle de acesso por
+// perfil continua sendo o PIN dentro do app. As regras aqui só garantem
+// que ninguém de fora do app lê ou escreve no banco.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /customers/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /products/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /orders/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /sales/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /expenses/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /cashSessions/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /notifications/{id} {
+      allow read, write: if request.auth != null;
+    }
+    match /meta/{doc} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
