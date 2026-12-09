@@ -3,6 +3,7 @@ import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
+import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 function statusPill(s: OrderStatus): string {
@@ -393,7 +394,7 @@ function OrderDetail({
   function addPart() {
     const p = db.products.find((x) => x.id === partId);
     if (!p || partQty < 1) return;
-    if (p.stock < partQty) { alert(`Estoque insuficiente de ${p.name} (disponível: ${p.stock}).`); return; }
+    if (p.stock < partQty) { void alertPopup(`Estoque insuficiente de ${p.name} (disponível: ${p.stock}).`); return; }
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
       const prod = d.products.find((x) => x.id === p.id);
