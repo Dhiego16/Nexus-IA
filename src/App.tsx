@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DB, User } from './types';
-import { loadDB, roleLabel, saveDB } from './store';
+import { loadDB, findUserForLogin, roleLabel, saveDB } from './store';
 import { applyRemoteDB, deepEqual } from './cloudSync';
 import { initCloud, type CloudHandle, type CloudStatus } from './cloud';
 import { LOGO_DATA_URI } from './logo';
@@ -33,15 +33,11 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
   const [showLookup, setShowLookup] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState('');
+  const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [loginError, setLoginError] = useState('');
   // Cliente pré-selecionado para a próxima OS (botão "Nova OS" em Clientes)
   const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (db.users.length > 0 && !selectedUserId) setSelectedUserId(db.users[0].id);
-  }, [db.users, selectedUserId]);
 
   // Nuvem (Firestore): na primeira abertura, migra o local para a nuvem
   // se ela estiver vazia, ou baixa os dados da nuvem se ela já tiver.
@@ -91,20 +87,21 @@ export default function App() {
 
   function login(e: React.FormEvent) {
     e.preventDefault();
-    const u = db.users.find((x) => x.id === selectedUserId);
-    if (!u) return;
-    if (u.pin === pin.trim()) {
+    const u = findUserForLogin(db.users, username, pin);
+    if (u) {
       setUser(u);
       setTab(u.role === 'admin' ? 'dashboard' : 'orders');
       setLoginError('');
+      setUsername('');
       setPin('');
     } else {
-      setLoginError('PIN incorreto. Tente novamente.');
+      setLoginError('Usuário ou senha incorretos.');
     }
   }
 
   function logout() {
     setUser(null);
+    setUsername('');
     setPin('');
     setShowLookup(false);
   }
@@ -132,16 +129,12 @@ export default function App() {
           <h1>{db.settings.shopName}</h1>
           <form onSubmit={login}>
             <div className="field">
-              <label>Quem está acessando?</label>
-              <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)}>
-                {db.users.map((u) => (
-                  <option key={u.id} value={u.id}>{u.name} — {roleLabel(u.role)}</option>
-                ))}
-              </select>
+              <label>Usuário</label>
+              <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Digite seu usuário" autoFocus autoComplete="username" />
             </div>
             <div className="field">
-              <label>PIN</label>
-              <input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Digite o PIN" autoFocus />
+              <label>Senha</label>
+              <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Digite sua senha" autoComplete="current-password" />
             </div>
             {loginError && <p className="error">{loginError}</p>}
             <button className="btn block" type="submit">Entrar</button>
