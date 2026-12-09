@@ -52,23 +52,40 @@ export function seedDB(): DB {
   };
 }
 
+/** Normaliza um objeto carregado (localStorage, backup JSON ou nuvem) para
+ * o formato atual do DB: preenche os valores padrão que faltam e os campos
+ * que foram acrescentados depois (technicianId, deliveredAt, kind...).
+ * Nunca perde dados: só completa o que está ausente. */
+export function normalizeDB(parsed: unknown): DB {
+  const base = seedDB();
+  const p = (parsed || {}) as Partial<DB>;
+  const merged: DB = { ...base, ...p };
+  merged.users = p.users && p.users.length > 0 ? p.users : base.users;
+  merged.settings = { ...base.settings, ...(p.settings || {}) };
+  merged.settings.templates = { ...base.settings.templates, ...((p.settings || {}).templates || {}) };
+  merged.cashSessions = p.cashSessions || [];
+  merged.customers = p.customers || [];
+  merged.products = p.products || [];
+  merged.orders = (p.orders || []).map((o) => ({
+    ...o,
+    technicianId: o.technicianId || '',
+    deliveredAt: (o as { deliveredAt?: string }).deliveredAt || '',
+  }));
+  merged.sales = p.sales || [];
+  merged.expenses = (p.expenses || []).map((e) => ({ ...e, kind: e.kind || 'despesa' }));
+  merged.notifications = p.notifications || [];
+  merged.nextOrderNumber = p.nextOrderNumber || base.nextOrderNumber;
+  merged.nextSaleNumber = p.nextSaleNumber || base.nextSaleNumber;
+  return merged;
+}
+
 export function loadDB(): DB {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
       if (parsed && parsed.users && parsed.settings) {
-        const base = seedDB();
-        const merged: DB = { ...base, ...parsed };
-        merged.settings = { ...base.settings, ...parsed.settings };
-        merged.cashSessions = parsed.cashSessions || [];
-        merged.expenses = (parsed.expenses || []).map((e) => ({ ...e, kind: e.kind || 'despesa' }));
-        merged.orders = (parsed.orders || []).map((o) => ({
-          ...o,
-          technicianId: o.technicianId || '',
-          deliveredAt: (o as { deliveredAt?: string }).deliveredAt || '',
-        }));
-        return merged;
+        return normalizeDB(parsed);
       }
     }
   } catch {
