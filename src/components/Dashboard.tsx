@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DB } from '../types';
-import { brl, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, saleOrderNumbers, todayISO, topDefects, topProductsByMargin, uid } from '../store';
+import { brl, dayISO, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, saleOrderNumbers, todayISO, topDefects, topProductsByMargin, uid } from '../store';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Dashboard({
@@ -15,12 +15,16 @@ export default function Dashboard({
   const [printSale, setPrintSale] = useState<import('../types').Sale | null>(null);
   const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
 
-  const today = new Date().toISOString().slice(0, 10);
+  // "Hoje" e o mês em Brasília (Fase 3, item 3a): createdAt é timestamp
+  // ISO em UTC, então comparar só o slice(0, 10) com o dia UTC errava
+  // depois das 21h — venda das 22h caía no dia seguinte. dayISO converte
+  // o instante para o dia local antes de comparar.
+  const today = todayISO();
   const month = today.slice(0, 7);
-  const salesToday = db.sales.filter((s) => s.createdAt.slice(0, 10) === today);
-  const salesMonth = db.sales.filter((s) => s.createdAt.slice(0, 7) === month);
-  const expensesToday = db.expenses.filter((e) => e.createdAt.slice(0, 10) === today);
-  const expensesMonth = db.expenses.filter((e) => e.createdAt.slice(0, 7) === month);
+  const salesToday = db.sales.filter((s) => dayISO(s.createdAt) === today);
+  const salesMonth = db.sales.filter((s) => dayISO(s.createdAt).slice(0, 7) === month);
+  const expensesToday = db.expenses.filter((e) => dayISO(e.createdAt) === today);
+  const expensesMonth = db.expenses.filter((e) => dayISO(e.createdAt).slice(0, 7) === month);
   const totalToday = salesToday.reduce((s, x) => s + x.total, 0);
   const totalMonth = salesMonth.reduce((s, x) => s + x.total, 0);
   // Saídas = despesa + sangria. Suprimento é entrada (não é saída).
@@ -48,7 +52,7 @@ export default function Dashboard({
   const commissionByTech = useMemo(() => {
     const map = new Map<string, { name: string; orders: number; labor: number; commission: number }>();
     for (const o of db.orders) {
-      if (!o.paid || o.status !== 'Entregue' || o.createdAt.slice(0, 7) !== month) continue;
+      if (!o.paid || o.status !== 'Entregue' || dayISO(o.createdAt).slice(0, 7) !== month) continue;
       const name = db.users.find((u) => u.id === o.technicianId)?.name || 'Sem técnico';
       const cur = map.get(o.technicianId || 'none') || { name, orders: 0, labor: 0, commission: 0 };
       cur.orders += 1;
@@ -70,8 +74,8 @@ export default function Dashboard({
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
-      const total = db.sales.filter((s) => s.createdAt.slice(0, 10) === iso).reduce((s, x) => s + x.total, 0);
+      const iso = todayISO(d);
+      const total = db.sales.filter((s) => dayISO(s.createdAt) === iso).reduce((s, x) => s + x.total, 0);
       days.push({ label: d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), total });
     }
     return days;
