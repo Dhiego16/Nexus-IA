@@ -4,7 +4,14 @@ export interface User {
   id: string;
   name: string;
   role: Role;
-  pin: string;
+  /**
+   * LEGADO — nunca mais usado para autenticar e nunca enviado à nuvem.
+   * As senhas vivem só como hash scrypt na coleção `credentials/{userId}`,
+   * gerenciada pelo servidor (api/change-pin.ts). O campo existe só para
+   * que backups antigos e o seed antigo ainda carreguem; normalizeDB o
+   * descarta e dbToDocs não o envia (ver store.ts e cloudSync.ts).
+   */
+  pin?: string;
 }
 
 export type OrderStatus =
