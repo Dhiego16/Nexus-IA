@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
-import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, fmtDateTime, orderTotal, saleOrderNumbers, uid } from '../store';
+import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -172,7 +172,7 @@ export default function Pos({
           o.paid = true;
           o.paymentMethod = payment;
           o.status = 'Entregue';
-          if (!o.deliveredAt) o.deliveredAt = new Date().toISOString().slice(0, 10);
+          if (!o.deliveredAt) o.deliveredAt = todayISO(); // dia local de Brasília (Fase 3, 3a)
         }
       }
     });
