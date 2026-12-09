@@ -52,6 +52,9 @@ export interface ServiceOrder {
   serviceDone: string;
   priority: 'Baixa' | 'Normal' | 'Alta' | 'Urgente';
   status: OrderStatus;
+  /** Previsão de entrega: "YYYY-MM-DD" (só data, valores antigos) ou
+   * "YYYY-MM-DDTHH:mm" (data + hora local, sem fuso — ver fmtExpectedDate,
+   * quickExpectedDate e normalizeExpectedDate em store.ts). */
   expectedDate: string;
   laborCost: number;
   discount: number;
