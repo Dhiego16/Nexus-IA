@@ -124,6 +124,8 @@ export interface Notification {
   message: string;
   status: NotificationStatus;
   createdAt: string;
+  /** Quem criou o aviso (id/nome do usuário logado). Ausente nos avisos antigos. */
+  createdBy?: { id: string; name: string };
 }
 
 export interface Settings {
