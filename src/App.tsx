@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DB, User } from './types';
 import { loadDB, roleLabel, saveDB } from './store';
+import { applyRemoteDB, deepEqual } from './cloudSync';
+import { initCloud, type CloudHandle, type CloudStatus } from './cloud';
 import { LOGO_DATA_URI } from './logo';
 import Orders from './components/Orders';
 import Pos from './components/Pos';
@@ -25,6 +27,9 @@ const TABS: { id: Tab; label: string; roles: string[] }[] = [
 
 export default function App() {
   const [db, setDb] = useState<DB>(() => loadDB());
+  const dbRef = useRef(db);
+  const cloudRef = useRef<CloudHandle | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>('off');
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<Tab>('dashboard');
   const [showLookup, setShowLookup] = useState(false);
@@ -39,13 +44,50 @@ export default function App() {
     if (db.users.length > 0 && !selectedUserId) setSelectedUserId(db.users[0].id);
   }, [db.users, selectedUserId]);
 
-  function update(fn: (d: DB) => void) {
-    setDb((prev) => {
-      const next = structuredClone(prev);
-      fn(next);
-      saveDB(next);
-      return next;
+  // Nuvem (Firestore): na primeira abertura, migra o local para a nuvem
+  // se ela estiver vazia, ou baixa os dados da nuvem se ela já tiver.
+  // Depois, cada mudança local é empurrada e cada mudança remota chega
+  // pelo listener em tempo real.
+  useEffect(() => {
+    let handle: CloudHandle | null = null;
+    let cancelled = false;
+    initCloud({
+      local: dbRef.current,
+      onRemote: (remote) => {
+        if (cancelled) return;
+        const prev = dbRef.current;
+        const merged = applyRemoteDB(prev, remote);
+        if (!deepEqual(prev, merged)) {
+          dbRef.current = merged;
+          setDb(merged);
+          saveDB(merged);
+        }
+      },
+      onStatus: (s) => {
+        if (!cancelled) setCloudStatus(s);
+      },
+    }).then((h) => {
+      if (cancelled) h?.stop();
+      else {
+        handle = h;
+        cloudRef.current = h;
+      }
     });
+    return () => {
+      cancelled = true;
+      handle?.stop();
+      cloudRef.current = null;
+    };
+  }, []);
+
+  function update(fn: (d: DB) => void) {
+    const prev = dbRef.current;
+    const next = structuredClone(prev);
+    fn(next);
+    dbRef.current = next;
+    setDb(next);
+    saveDB(next);
+    cloudRef.current?.pushDiff(prev, next);
   }
 
   function login(e: React.FormEvent) {
@@ -110,7 +152,21 @@ export default function App() {
             <p className="muted small" style={{ marginTop: 14 }}>PIN inicial de alguns perfis ainda é <strong>1234</strong> — troque em Avisos → Equipe.</p>
           )}
           <div className="notice">
-            <strong>Versão Vercel:</strong> os dados ficam salvos neste navegador/aparelho (localStorage) e não sincronizam entre o caixa e o técnico em aparelhos diferentes. A sincronização multi-aparelho vem numa fase 2, com backend.
+            {cloudStatus === 'online' && (
+              <><strong>Nuvem ativa:</strong> os dados sincronizam entre os computadores da loja em tempo real.</>
+            )}
+            {cloudStatus === 'offline' && (
+              <><strong>Sem internet:</strong> os dados estão sendo salvos só neste aparelho e sincronizam quando a internet voltar.</>
+            )}
+            {cloudStatus === 'connecting' && (
+              <><strong>Conectando à nuvem…</strong></>
+            )}
+            {cloudStatus === 'error' && (
+              <><strong>Nuvem com erro:</strong> os dados estão sendo salvos só neste aparelho. Confira as regras e a autenticação anônima no console do Firebase.</>
+            )}
+            {cloudStatus === 'off' && (
+              <><strong>Versão Vercel:</strong> os dados ficam salvos neste navegador/aparelho (localStorage) e não sincronizam entre o caixa e o técnico em aparelhos diferentes. A sincronização multi-aparelho vem numa fase 2, com backend.</>
+            )}
           </div>
           <button className="link-btn" onClick={() => setShowLookup(true)}>Consultar o status do meu aparelho</button>
         </div>
@@ -146,6 +202,11 @@ export default function App() {
         <div className="foot">
           <button className="btn secondary block" onClick={logout}>Sair</button>
           <p className="small" style={{ color: '#bfdbfe', margin: '10px 0 0' }}>{db.settings.address}<br />WhatsApp {db.settings.phone}</p>
+          {cloudStatus !== 'off' && (
+            <p className="small" style={{ color: '#bfdbfe', margin: '6px 0 0' }}>
+              Nuvem: {cloudStatus === 'online' ? 'sincronizado' : cloudStatus === 'offline' ? 'sem internet — salvando local' : cloudStatus === 'connecting' ? 'conectando…' : 'erro de sincronização'}
+            </p>
+          )}
         </div>
       </aside>
       <main className="main">
