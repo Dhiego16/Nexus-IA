@@ -47,7 +47,8 @@ a { color: var(--blue); }
   box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
 }
 .login-card img.logo { width: 100%; max-height: 150px; object-fit: contain; border-radius: 10px; }
-.login-card h1 { font-size: 22px; margin: 16px 0 4px; }
+.login-card h1 { font-size: 22px; margin: 16px 0 22px; }
+.login-card .link-btn { display: block; margin: 16px auto 0; }
 .login-card p.sub { color: var(--muted); margin: 0 0 20px; }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-weight: 600; margin-bottom: 5px; font-size: 14px; }
