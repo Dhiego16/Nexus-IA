@@ -2,7 +2,25 @@ import { useState } from 'react';
 import type { DB, OrderStatus, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { fmtDateTime, roleLabel, uid, whatsappLink } from '../store';
+import { getIdToken } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
+
+/** Chama POST /api/change-pin com o idToken do usuário logado. */
+async function callChangePin(body: Record<string, unknown>): Promise<string | null> {
+  const idToken = await getIdToken();
+  if (!idToken) return 'Sessão expirada. Saia e entre novamente.';
+  try {
+    const res = await fetch('/api/change-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify(body),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return res.ok ? null : data.error || 'O servidor recusou a operação.';
+  } catch {
+    return 'Não foi possível falar com o servidor.';
+  }
+}
 
 export default function Notifications({
   db,
@@ -25,10 +43,21 @@ export default function Notifications({
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'caixa' | 'tecnico'>('caixa');
   const [newUserPin, setNewUserPin] = useState('');
+  // Senha digitada para trocar a senha de cada usuário (aba Equipe, admin).
+  const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
 
   const pending = db.notifications.filter((n) => n.status === 'pendente');
+  const isAdmin = user.role === 'admin';
 
   function saveSettings() {
+    // As regras do Firestore só deixam o admin escrever em meta/settings:
+    // sem esta trava, caixa/técnico clicariam em Salvar e a escrita seria
+    // negada (e o diff ficaria retentando na fila). Modelos de mensagem
+    // fazem parte das configurações, então valem a mesma regra.
+    if (!isAdmin) {
+      void alertPopup('Somente o dono (admin) pode alterar as configurações da loja.');
+      return;
+    }
     update((d) => {
       d.settings.shopName = shopName;
       d.settings.address = address;
@@ -51,6 +80,10 @@ export default function Notifications({
   }
 
   function importBackup(file: File) {
+    if (!isAdmin) {
+      void alertPopup('Somente o dono (admin) pode importar backup.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async () => {
       try {
@@ -70,11 +103,40 @@ export default function Notifications({
     reader.readAsText(file);
   }
 
-  function addUser(e: React.FormEvent) {
+  // Criar usuário: o doc vai SEM senha (o cliente nunca guarda PIN);
+  // a senha inicial é definida no servidor via /api/change-pin (admin).
+  async function addUser(e: React.FormEvent) {
     e.preventDefault();
-    if (!newUserName.trim() || newUserPin.length < 4) { void alertPopup('Informe nome e um PIN com pelo menos 4 dígitos.'); return; }
-    update((d) => { d.users.push({ id: uid(), name: newUserName.trim(), role: newUserRole, pin: newUserPin }); });
+    if (!isAdmin) return;
+    if (!newUserName.trim() || newUserPin.length < 4) { void alertPopup('Informe nome e uma senha com pelo menos 4 dígitos.'); return; }
+    const id = uid();
+    update((d) => { d.users.push({ id, name: newUserName.trim(), role: newUserRole }); });
+    const err = await callChangePin({ userId: id, newPin: newUserPin });
+    if (err) {
+      void alertPopup(`Usuário criado, mas a senha inicial NÃO foi definida (${err}). Defina a senha na tabela abaixo.`);
+    }
     setNewUserName(''); setNewUserPin('');
+  }
+
+  async function changeUserPin(u: User) {
+    const v = (pinInputs[u.id] || '').trim();
+    if (v.length < 4) { void alertPopup('A nova senha precisa ter pelo menos 4 dígitos.'); return; }
+    const err = await callChangePin({ userId: u.id, newPin: v });
+    if (err) {
+      void alertPopup(`Não foi possível trocar a senha: ${err}`);
+      return;
+    }
+    setPinInputs((p) => ({ ...p, [u.id]: '' }));
+    void alertPopup(`Senha de ${u.name} trocada.`);
+  }
+
+  async function deleteUser(u: User) {
+    if (!(await confirmPopup(`Excluir ${u.name}?`))) return;
+    update((d) => { d.users = d.users.filter((y) => y.id !== u.id); });
+    // Apaga também as credenciais no servidor, senão o login continuaria
+    // existindo mesmo sem o usuário na lista.
+    const err = await callChangePin({ userId: u.id, deleteCredentials: true });
+    if (err) void alertPopup(`Usuário excluído da lista, mas as credenciais NÃO foram apagadas (${err}). Avise o dono.`);
   }
 
   return (
@@ -136,7 +198,8 @@ export default function Notifications({
               <textarea rows={2} value={templates[s] || ''} onChange={(e) => setTemplates({ ...templates, [s]: e.target.value })} />
             </div>
           ))}
-          <button className="btn" onClick={saveSettings}>Salvar modelos e dados da loja</button>
+          <button className="btn" onClick={saveSettings} disabled={!isAdmin}>Salvar modelos e dados da loja</button>
+          {!isAdmin && <p className="muted small">Somente o dono (admin) pode alterar os modelos e os dados da loja.</p>}
         </div>
       )}
 
@@ -151,7 +214,8 @@ export default function Notifications({
             <div className="field"><label>Garantia padrão (meses)</label><input type="number" min={0} value={warranty} onChange={(e) => setWarranty(Number(e.target.value))} /></div>
           </div>
           <div className="field"><label>Comissão do técnico (% da mão de obra das OS pagas e entregues)</label><input type="number" min={0} max={100} value={commission} onChange={(e) => setCommission(Number(e.target.value))} /></div>
-          <button className="btn" onClick={saveSettings}>Salvar dados da loja</button>
+          <button className="btn" onClick={saveSettings} disabled={!isAdmin}>Salvar dados da loja</button>
+          {!isAdmin && <p className="muted small">Somente o dono (admin) pode alterar os dados da loja.</p>}
         </div>
       )}
 
@@ -161,10 +225,14 @@ export default function Notifications({
           <p className="muted">Os dados ficam salvos só neste navegador. Faça backup regularmente e guarde o arquivo em outro lugar (pendrive, Drive, outro PC).</p>
           <div className="toolbar">
             <button className="btn secondary" onClick={exportBackup}>Exportar backup (JSON)</button>
-            <label className="btn secondary" style={{ cursor: 'pointer' }}>
-              Importar backup
-              <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = ''; }} />
-            </label>
+            {isAdmin ? (
+              <label className="btn secondary" style={{ cursor: 'pointer' }}>
+                Importar backup
+                <input type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) importBackup(f); e.target.value = ''; }} />
+              </label>
+            ) : (
+              <span className="muted small">Importar backup: somente o dono (admin).</span>
+            )}
           </div>
           <p className="muted small">{db.orders.length} OS • {db.sales.length} venda(s) • {db.customers.length} cliente(s) • {db.products.length} produto(s) neste aparelho.</p>
         </div>
@@ -173,26 +241,29 @@ export default function Notifications({
       {tab === 'equipe' && (
         <div className="panel">
           <h2>Equipe</h2>
-          <p className="muted">{db.users.some((u) => u.pin === '1234') ? <>PIN inicial de alguns perfis ainda é <strong>1234</strong>. Troque o PIN de cada pessoa aqui.</> : <>Todos os PINs já foram trocados do inicial. Troque o PIN de cada pessoa aqui quando precisar.</>} {user.role !== 'admin' && 'Somente o dono (admin) pode gerenciar a equipe.'}</p>
+          <p className="muted">As senhas não ficam mais salvas no banco: ficam só como código secreto no servidor, e só o dono (admin) pode definir ou trocar a senha de alguém. Se algum perfil ainda usa a senha inicial <strong>1234</strong>, troque aqui. {user.role !== 'admin' && 'Somente o dono (admin) pode gerenciar a equipe.'}</p>
           <table className="data">
-            <thead><tr><th>Nome</th><th>Perfil</th><th>PIN</th><th></th></tr></thead>
+            <thead><tr><th>Nome</th><th>Perfil</th><th>Nova senha</th><th></th></tr></thead>
             <tbody>
               {db.users.map((u: User) => (
                 <tr key={u.id}>
                   <td><strong>{u.name}</strong></td>
                   <td>{roleLabel(u.role)}</td>
                   <td>
-                    <input type="password" defaultValue={u.pin} style={{ width: 110, padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 6 }}
+                    <input type="password" placeholder="Nova senha (mín. 4 dígitos)" value={pinInputs[u.id] || ''} style={{ width: 170, padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 6 }}
                       disabled={user.role !== 'admin'}
-                      onBlur={(e) => { const v = e.target.value.trim(); if (v && v.length >= 4 && v !== u.pin) update((d) => { const x = d.users.find((y) => y.id === u.id); if (x) x.pin = v; }); }} />
+                      onChange={(e) => setPinInputs((p) => ({ ...p, [u.id]: e.target.value }))} />
+                    {user.role === 'admin' && (
+                      <button className="btn secondary" style={{ marginLeft: 8 }} onClick={() => void changeUserPin(u)}>Definir senha</button>
+                    )}
                   </td>
-                  <td>{user.role === 'admin' && db.users.length > 1 && <button className="link-btn" onClick={async () => { if (await confirmPopup(`Excluir ${u.name}?`)) update((d) => { d.users = d.users.filter((y) => y.id !== u.id); }); }}>Excluir</button>}</td>
+                  <td>{user.role === 'admin' && db.users.length > 1 && <button className="link-btn" onClick={() => void deleteUser(u)}>Excluir</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {user.role === 'admin' && (
-            <form onSubmit={addUser} style={{ marginTop: 16 }}>
+            <form onSubmit={(e) => void addUser(e)} style={{ marginTop: 16 }}>
               <h3>Adicionar pessoa</h3>
               <div className="toolbar">
                 <input placeholder="Nome" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} />
@@ -201,7 +272,7 @@ export default function Notifications({
                   <option value="tecnico">Técnico</option>
                   <option value="admin">Admin / Dono</option>
                 </select>
-                <input placeholder="PIN (mín. 4 dígitos)" value={newUserPin} onChange={(e) => setNewUserPin(e.target.value)} style={{ width: 170 }} />
+                <input placeholder="Senha inicial (mín. 4 dígitos)" value={newUserPin} onChange={(e) => setNewUserPin(e.target.value)} style={{ width: 190 }} />
                 <button className="btn" type="submit">Adicionar</button>
               </div>
             </form>
