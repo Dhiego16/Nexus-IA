@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DB, Product } from '../types';
 import { brl, uid } from '../store';
+import { alertPopup, confirmPopup } from '../popupQueue';
 
 export default function Stock({
   db,
@@ -83,10 +84,10 @@ export default function Stock({
                 <td className="num">{brl(p.price - p.cost)}</td>
                 <td className="num">{p.stock <= p.minStock ? <span className="pill red">{p.stock} — baixo</span> : p.stock}</td>
                 <td className="num">{p.minStock}</td>
-                <td><button className="link-btn" onClick={() => {
+                <td><button className="link-btn" onClick={async () => {
                   const inUse = db.orders.some((o) => o.parts.some((x) => x.productId === p.id));
-                  if (inUse) { alert(`Não dá para excluir ${p.name}: ela já foi usada numa OS. Zere o estoque se não quiser mais vender.`); return; }
-                  if (confirm(`Excluir ${p.name} do estoque?`)) update((d) => { d.products = d.products.filter((x) => x.id !== p.id); });
+                  if (inUse) { await alertPopup(`Não dá para excluir ${p.name}: ela já foi usada numa OS. Zere o estoque se não quiser mais vender.`); return; }
+                  if (await confirmPopup(`Excluir ${p.name} do estoque?`)) update((d) => { d.products = d.products.filter((x) => x.id !== p.id); });
                 }}>Excluir</button></td>
               </tr>
             ))}
