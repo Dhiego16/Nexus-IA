@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DB, User } from './types';
-import { loadDB, findUserForLogin, roleLabel, saveDB } from './store';
+import { loadDB, findUserForLogin, roleLabel, saveDB, canSeeProduct } from './store';
 import { applyRemoteDB, deepEqual } from './cloudSync';
 import { initCloud, type CloudHandle, type CloudStatus } from './cloud';
 import { LOGO_DATA_URI } from './logo';
@@ -169,8 +169,8 @@ export default function App() {
               {t.id === 'notices' && db.notifications.filter((n) => n.status === 'pendente').length > 0 && (
                 <span className="badge">{db.notifications.filter((n) => n.status === 'pendente').length}</span>
               )}
-              {t.id === 'stock' && db.products.filter((p) => p.stock <= p.minStock).length > 0 && (
-                <span className="badge" style={{ background: '#b91c1c' }}>{db.products.filter((p) => p.stock <= p.minStock).length}</span>
+              {t.id === 'stock' && db.products.filter((p) => p.stock <= p.minStock && canSeeProduct(p, user.role)).length > 0 && (
+                <span className="badge" style={{ background: '#b91c1c' }}>{db.products.filter((p) => p.stock <= p.minStock && canSeeProduct(p, user.role)).length}</span>
               )}
             </button>
           ))}
@@ -190,7 +190,7 @@ export default function App() {
         {tab === 'orders' && <Orders db={db} update={update} user={user} prefillCustomerId={newOrderCustomerId} onPrefillConsumed={() => setNewOrderCustomerId(null)} />}
         {tab === 'pos' && <Pos db={db} update={update} user={user} />}
         {tab === 'cash' && <CashRegister db={db} update={update} user={user} />}
-        {tab === 'stock' && <Stock db={db} update={update} />}
+        {tab === 'stock' && <Stock db={db} update={update} user={user} />}
         {tab === 'customers' && <Customers db={db} update={update} onNewOrder={(id) => { setNewOrderCustomerId(id); setTab('orders'); }} />}
         {tab === 'notices' && <Notifications db={db} update={update} user={user} />}
       </main>
