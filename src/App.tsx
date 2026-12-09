@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { DB, User } from './types';
-import { loadDB, findUserForLogin, roleLabel, saveDB, canSeeProduct } from './store';
+import { loadDB, roleLabel, saveDB, canSeeProduct } from './store';
 import { applyRemoteDB, deepEqual } from './cloudSync';
-import { initCloud, type CloudHandle, type CloudStatus } from './cloud';
+import { initCloud, loginWithCustomToken, signOutCloud, type CloudHandle, type CloudStatus } from './cloud';
 import { LOGO_DATA_URI } from './logo';
 import Orders from './components/Orders';
 import Pos from './components/Pos';
@@ -38,20 +38,22 @@ export default function App() {
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
   // Cliente pré-selecionado para a próxima OS (botão "Nova OS" em Clientes)
   const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | null>(null);
 
-  // Nuvem (Firestore): na primeira abertura, migra o local para a nuvem
-  // se ela estiver vazia, ou baixa os dados da nuvem se ela já tiver.
+  // Nuvem (Firestore): só inicia DEPOIS do login, com o usuário já
+  // autenticado via custom token (POST /api/login). Antes do login, a
+  // tela de acesso não carrega nenhum dado da nuvem — a consulta pública
+  // (StatusLookup) vai direto ao servidor, sem Firestore no cliente.
   // Depois, cada mudança local é empurrada e cada mudança remota chega
   // pelo listener em tempo real.
-  useEffect(() => {
-    let handle: CloudHandle | null = null;
-    let cancelled = false;
-    initCloud({
+  async function startCloud() {
+    cloudRef.current?.stop();
+    cloudRef.current = null;
+    const handle = await initCloud({
       local: dbRef.current,
       onRemote: (remote) => {
-        if (cancelled) return;
         const prev = dbRef.current;
         const merged = applyRemoteDB(prev, remote);
         if (!deepEqual(prev, merged)) {
@@ -60,22 +62,10 @@ export default function App() {
           saveDB(merged);
         }
       },
-      onStatus: (s) => {
-        if (!cancelled) setCloudStatus(s);
-      },
-    }).then((h) => {
-      if (cancelled) h?.stop();
-      else {
-        handle = h;
-        cloudRef.current = h;
-      }
+      onStatus: (s) => setCloudStatus(s),
     });
-    return () => {
-      cancelled = true;
-      handle?.stop();
-      cloudRef.current = null;
-    };
-  }, []);
+    cloudRef.current = handle;
+  }
 
   function update(fn: (d: DB) => void) {
     const prev = dbRef.current;
@@ -87,21 +77,52 @@ export default function App() {
     cloudRef.current?.pushDiff(prev, next);
   }
 
-  function login(e: React.FormEvent) {
+  // Login via servidor (POST /api/login): o PIN é verificado contra o
+  // hash scrypt no servidor e o cliente entra com o custom token
+  // devolvido. Sem fallback local: se o servidor responder 503 (sem a
+  // chave da conta de serviço), mostra o erro e NÃO entra (fail closed).
+  async function login(e: React.FormEvent) {
     e.preventDefault();
-    const u = findUserForLogin(db.users, username, pin);
-    if (u) {
-      setUser(u);
-      setTab(u.role === 'admin' ? 'dashboard' : 'orders');
-      setLoginError('');
+    if (loggingIn) return;
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, pin }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        user?: User;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.user) {
+        setLoginError(
+          res.status === 503
+            ? 'Login indisponível no momento: o servidor ainda não foi configurado (falta a chave da conta de serviço do Firebase). Avise o dono da loja.'
+            : 'Usuário ou senha incorretos.',
+        );
+        return;
+      }
+      await loginWithCustomToken(data.token);
+      setUser(data.user);
+      setTab(data.user.role === 'admin' ? 'dashboard' : 'orders');
       setUsername('');
       setPin('');
-    } else {
-      setLoginError('Usuário ou senha incorretos.');
+      void startCloud();
+    } catch {
+      setLoginError('Não foi possível falar com o servidor. Verifique a internet e tente novamente.');
+    } finally {
+      setLoggingIn(false);
     }
   }
 
   function logout() {
+    cloudRef.current?.stop();
+    cloudRef.current = null;
+    setCloudStatus('off');
+    void signOutCloud();
     setUser(null);
     setUsername('');
     setPin('');
@@ -111,7 +132,7 @@ export default function App() {
   if (showLookup) {
     return (
       <>
-        <StatusLookup db={db} />
+        <StatusLookup />
         <button
           onClick={() => setShowLookup(false)}
           style={{ position: 'fixed', bottom: 16, left: 16, zIndex: 10 }}
@@ -141,7 +162,7 @@ export default function App() {
               <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Digite sua senha" autoComplete="current-password" />
             </div>
             {loginError && <p className="error">{loginError}</p>}
-            <button className="btn block" type="submit">Entrar</button>
+            <button className="btn block" type="submit" disabled={loggingIn}>{loggingIn ? 'Entrando…' : 'Entrar'}</button>
           </form>
           <button className="link-btn" onClick={() => setShowLookup(true)}>Consultar o status do meu aparelho</button>
         </div>
