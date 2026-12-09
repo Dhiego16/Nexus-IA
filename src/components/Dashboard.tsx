@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { DB } from '../types';
-import { brl, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, todayISO, topDefects, topProductsByMargin, uid } from '../store';
+import { brl, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, saleOrderNumbers, todayISO, topDefects, topProductsByMargin, uid } from '../store';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 export default function Dashboard({
@@ -224,7 +224,7 @@ export default function Dashboard({
 
       {printSale && (
         <>
-          <PrintDoc format={printFormat} settings={db.settings} sale={printSale} />
+          <PrintDoc format={printFormat} settings={db.settings} sale={printSale} orderNumbers={saleOrderNumbers(printSale, db.orders)} />
           <PrintPreview title={`Reimprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintSale(null)}>
             <p>Venda #{printSale.number} — Total <strong>{brl(printSale.total)}</strong> ({printSale.paymentMethod})</p>
           </PrintPreview>
