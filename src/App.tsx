@@ -12,6 +12,7 @@ import Dashboard from './components/Dashboard';
 import CashRegister from './components/CashRegister';
 import Notifications from './components/Notifications';
 import StatusLookup from './components/StatusLookup';
+import { PopupHost } from './components/Popup';
 
 type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'cash' | 'notices';
 
@@ -123,8 +124,10 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="center-wrap">
-        <div className="login-card">
+      <>
+        <PopupHost />
+        <div className="center-wrap">
+          <div className="login-card">
           <img className="logo" src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
           <h1>{db.settings.shopName}</h1>
           <form onSubmit={login}>
@@ -141,7 +144,8 @@ export default function App() {
           </form>
           <button className="link-btn" onClick={() => setShowLookup(true)}>Consultar o status do meu aparelho</button>
         </div>
-      </div>
+        </div>
+      </>
     );
   }
 
@@ -149,6 +153,7 @@ export default function App() {
 
   return (
     <div className="shell">
+      <PopupHost />
       <aside className="sidebar">
         <div className="brand">
           <img src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
