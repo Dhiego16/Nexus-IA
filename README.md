@@ -26,7 +26,7 @@ garantia padrão de 3 meses).
 - **Comissão do técnico:** % da mão de obra (padrão 20%, editável em Avisos → Dados
   da loja) das OS pagas e entregues no mês, por técnico, no painel do dono.
 - **Backup:** exportar e importar todos os dados em JSON (Avisos → Dados da loja).
-  Recomendado com frequência, pois os dados vivem só no navegador deste PC.
+  Recomendado com frequência, como cópia de segurança além da nuvem.
 - **Estoque:** peças e acessórios com custo, preço, entrada/saída manual e alerta de
   estoque baixo. Não dá para excluir um produto já usado numa OS.
 - **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio. Não dá para excluir um produto já usado numa OS.
@@ -51,11 +51,43 @@ garantia padrão de 3 meses).
 Layout largo, tabelas completas sem rolagem lateral, PDV com grade de produtos +
 carrinho lado a lado e atalhos de teclado. Continua responsivo no celular.
 
-## Dados — importante
+## Dados — sincronização na nuvem (Firestore)
 
-Nesta versão Vercel os dados ficam salvos no navegador/aparelho
-(`localStorage`) e **não sincronizam** entre o caixa e o técnico em aparelhos
-diferentes. A sincronização multi-aparelho fica para uma fase 2, com backend.
+Os dados ficam no **Firestore** (projeto Firebase `kactus-pdv`, separado só
+para o PDV, região São Paulo) e sincronizam entre os computadores da loja
+em tempo real. O `localStorage` continua como cache imediato: o app abre
+instantâneo com os dados locais e funciona sem internet, enviando quando a
+internet voltar.
+
+- **Modelo:** um documento por entidade — coleções `users`, `customers`,
+  `products`, `orders`, `sales`, `expenses`, `cashSessions` e
+  `notifications` (id do documento = id da entidade), mais `meta/settings`
+  (dados da loja) e `meta/counters` (próximos nº de OS e de venda). Nunca
+  um único documento com o JSON inteiro: dois computadores editando
+  entidades diferentes nunca se sobrescrevem. Edições simultâneas **na
+  mesma** entidade resolvem por último-a-escrever no documento dela.
+- **Números de OS e de venda:** reservados por transação atômica no
+  `meta/counters`, para dois computadores nunca criarem duas OS com o
+  mesmo número. Sem nuvem (offline), o app usa o contador local como
+  antes. Limitação conhecida: um aparelho que cria OS offline e outro
+  online ao mesmo tempo podem gerar números duplicados — nesse caso os
+  dois ficam visíveis na lista com o mesmo número e a loja resolve
+  manualmente.
+- **Migração:** na primeira abertura com a nuvem, se ela estiver vazia o
+  app envia os dados do aparelho uma vez; se ela já tiver dados, a nuvem
+  prevalece e o aparelho vira cache. O backup JSON (exportar/importar)
+  continua funcionando como antes.
+- **Auth:** autenticação anônima do Firebase. As regras (`firestore.rules`,
+  no repo) só permitem leitura/escrita para usuário autenticado. O
+  controle por perfil (admin/caixa/técnico) continua sendo o PIN dentro do
+  app — as regras só impedem acesso de fora do app.
+- **Config:** variáveis `VITE_FIREBASE_*` no Vercel (apiKey, authDomain,
+  projectId, storageBucket, messagingSenderId, appId). Sem elas, a nuvem
+  fica desligada e o app funciona só com localStorage, como antes.
+- **Para ligar (console do Firebase, feito à mão):** (1) Authentication →
+  Sign-in method → Anonymous → Ativar; (2) Firestore Database → Regras →
+  colar o conteúdo de `firestore.rules` → Publicar. Sem esses dois passos
+  o app mostra "Nuvem com erro" e continua só local.
 
 ## Desenvolvimento
 
@@ -63,7 +95,7 @@ diferentes. A sincronização multi-aparelho fica para uma fase 2, com backend.
 npm install
 npm run dev     # ambiente local
 npm run build   # build de produção (tsc + vite)
-node tests/smoke.mjs   # teste de fumaça da lógica (migração, comissão, caixa)
+npm test        # testes de lógica (migração, comissão, caixa, sincronização)
 ```
 
 Deploy automático no Vercel a cada push na branch `main`.
