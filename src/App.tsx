@@ -13,6 +13,7 @@ import CashRegister from './components/CashRegister';
 import Notifications from './components/Notifications';
 import StatusLookup from './components/StatusLookup';
 import { PopupHost } from './components/Popup';
+import { StatusToasts } from './components/StatusToasts';
 
 type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'cash' | 'notices';
 
@@ -154,6 +155,7 @@ export default function App() {
   return (
     <div className="shell">
       <PopupHost />
+      <StatusToasts db={db} user={user} onOpenNotices={() => setTab('notices')} />
       <aside className="sidebar">
         <div className="brand">
           <img src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
