@@ -1,4 +1,4 @@
-import type { DB, OrderStatus, Settings, User } from './types';
+import type { DB, OrderStatus, Product, Settings, User } from './types';
 
 const KEY = 'kactus-pdv-db-v1';
 
@@ -30,6 +30,29 @@ export function defaultSettings(): Settings {
 
 export function orderCommission(order: { laborCost: number }, commissionPercent: number): number {
   return Math.max(0, (order.laborCost * commissionPercent) / 100);
+}
+
+/**
+ * Estoque separado por perfil (usa o campo `category` que já existe em
+ * Product — não duplica o estoque nem muda o modelo de dados; a separação
+ * é só filtro de visão conforme o perfil logado):
+ * - técnico vê só peças; atendente/caixa vê só acessórios; admin vê tudo.
+ */
+export function visibleCategories(role: string): ('peca' | 'acessorio')[] {
+  if (role === 'tecnico') return ['peca'];
+  if (role === 'caixa') return ['acessorio'];
+  return ['peca', 'acessorio'];
+}
+
+/** Tipo travado ao cadastrar produto novo (null = admin escolhe). */
+export function lockedCategory(role: string): 'peca' | 'acessorio' | null {
+  if (role === 'tecnico') return 'peca';
+  if (role === 'caixa') return 'acessorio';
+  return null;
+}
+
+export function canSeeProduct(p: Product, role: string): boolean {
+  return visibleCategories(role).includes(p.category);
 }
 
 export function seedDB(): DB {
