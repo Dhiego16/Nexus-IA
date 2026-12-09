@@ -14,10 +14,10 @@
 //   quando a variável FIREBASE_SERVICE_ACCOUNT não existe — e NUNCA há
 //   fallback para verificação local de PIN (fail closed).
 // - Devolve um custom token com claim { role }; o uid é o id do usuário.
-import { getAdmin, type AdminDeps } from './_lib/admin';
-import { DELETE_FIELD } from './_lib/types';
-import { hashPin, verifyPin } from './_lib/crypto';
-import { readJsonBody, send, type ApiRequest, type ApiResponse } from './_lib/http';
+import { getAdmin, type AdminDeps } from './_lib/admin.js';
+import { DELETE_FIELD } from './_lib/types.js';
+import { hashPin, verifyPin } from './_lib/crypto.js';
+import { readJsonBody, send, type ApiRequest, type ApiResponse } from './_lib/http.js';
 
 export const GENERIC_LOGIN_ERROR = 'Usuário ou senha incorretos.';
 export const MAX_FAILED_ATTEMPTS = 5;
