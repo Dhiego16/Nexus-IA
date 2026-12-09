@@ -57,10 +57,13 @@ export function canSeeProduct(p: Product, role: string): boolean {
 
 export function seedDB(): DB {
   return {
+    // Usuários sem PIN: a senha inicial ('1234') só existe no servidor,
+    // via bootstrap no primeiro login (api/login.ts). O cliente nunca
+    // guarda nem envia PIN — ver normalizeDB e cloudSync.dbToDocs.
     users: [
-      { id: 'u-admin', name: 'Dono', role: 'admin', pin: '1234' },
-      { id: 'u-caixa', name: 'Atendente', role: 'caixa', pin: '1234' },
-      { id: 'u-tecnico', name: 'Técnico', role: 'tecnico', pin: '1234' },
+      { id: 'u-admin', name: 'Dono', role: 'admin' },
+      { id: 'u-caixa', name: 'Atendente', role: 'caixa' },
+      { id: 'u-tecnico', name: 'Técnico', role: 'tecnico' },
     ],
     customers: [],
     products: [],
@@ -83,7 +86,12 @@ export function normalizeDB(parsed: unknown): DB {
   const base = seedDB();
   const p = (parsed || {}) as Partial<DB>;
   const merged: DB = { ...base, ...p };
-  merged.users = p.users && p.users.length > 0 ? p.users : base.users;
+  merged.users = (p.users && p.users.length > 0 ? p.users : base.users).map(
+    // PIN é legado e nunca fica no cliente: descarte o campo que possa
+    // vir de backup/localStorage/nuvem antigos (a senha vive só como
+    // hash na coleção `credentials`, gerenciada pelo servidor).
+    ({ pin: _pin, ...rest }) => rest as User,
+  );
   merged.settings = { ...base.settings, ...(p.settings || {}) };
   merged.settings.templates = { ...base.settings.templates, ...((p.settings || {}).templates || {}) };
   merged.cashSessions = p.cashSessions || [];
@@ -297,15 +305,12 @@ export function roleLabel(role: string): string {
   return 'Técnico';
 }
 
-/** Login padrão de PDV: busca o usuário pelo NOME digitado (sem diferenciar
- * maiúsculas/minúsculas e ignorando espaços nas bordas) e confere a senha
- * (o PIN atual do usuário). Retorna null quando o usuário não existe ou a
- * senha não bate — sem revelar qual dos dois falhou. Se houver dois usuários
- * com o mesmo nome, vale o primeiro encontrado. */
-export function findUserForLogin(users: User[], username: string, pin: string): User | null {
-  const typed = username.trim().toLocaleLowerCase('pt-BR');
-  if (!typed) return null;
-  const u = users.find((x) => x.name.trim().toLocaleLowerCase('pt-BR') === typed);
-  if (!u) return null;
-  return u.pin === pin.trim() ? u : null;
-}
+/** Login padrão de PDV (REMOVIDO na Fase 1 de segurança).
+ *
+ * A verificação de senha NÃO acontece mais no cliente: o App chama
+ * POST /api/login e entra com signInWithCustomToken. Manter qualquer
+ * comparação de PIN no cliente seria voltar a expor as credenciais —
+ * por isso a função foi apagada em vez de mantida como fallback.
+ * O servidor verifica o hash scrypt em `credentials/{userId}` (ou
+ * migra o PIN legado em texto puro, uma única vez, no primeiro login).
+ * Ver api/login.ts e tests/serverAuth.mjs. */
