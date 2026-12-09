@@ -17,7 +17,7 @@
     "build": "tsc && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs"
+    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs && node tests/stockVisibility.mjs"
   },
   "type": "module",
   "version": "1.0.0"
