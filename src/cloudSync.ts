@@ -47,7 +47,16 @@ export function dbToDocs(db: DB): CloudDocs {
   const docs = emptyCloudDocs();
   for (const c of COLLECTIONS) {
     const arr = (db as unknown as Record<string, { id: string }[]>)[c] || [];
-    for (const item of arr) docs.collections[c][item.id] = { ...item };
+    for (const item of arr) {
+      // O PIN NUNCA sobe para a nuvem: mesmo que um backup antigo ainda
+      // traga o campo, ele é retirado aqui antes do upload.
+      if (c === 'users') {
+        const { pin: _pin, ...rest } = item as { pin?: string } & Record<string, unknown>;
+        docs.collections[c][item.id] = { ...rest };
+      } else {
+        docs.collections[c][item.id] = { ...item };
+      }
+    }
   }
   docs.settings = { ...db.settings };
   docs.counters = {
