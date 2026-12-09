@@ -149,22 +149,13 @@ assert.match(store.buildNotificationMessage(settings, ordemEditada, 'Teste', 'Pr
 assert.match(store.buildNotificationMessage(settings, ordemAntes, 'Teste', 'Pronto'), /R\$\s0,00/);
 assert.match(store.buildNotificationMessage(settings, { ...ordemEditada, parts: [{ price: 25, qty: 2 }], discount: 5 }, 'Teste', 'Aguard. aprovação'), /R\$\s55,00/);
 
-// 18. Login padrão (usuário + senha): nome sem diferenciar maiúscula/
-// minúscula e com espaços nas bordas, senha errada e usuário inexistente
-// devolvem null sem revelar o que falhou; dois nomes iguais usam o primeiro.
-const usersLogin = store.seedDB().users;
-assert.equal(store.findUserForLogin(usersLogin, 'Dono', '1234')?.id, 'u-admin');
-assert.equal(store.findUserForLogin(usersLogin, 'dono', '1234')?.id, 'u-admin');
-assert.equal(store.findUserForLogin(usersLogin, '  DONO  ', '1234')?.id, 'u-admin');
-assert.equal(store.findUserForLogin(usersLogin, 'Técnico', '1234')?.id, 'u-tecnico');
-assert.equal(store.findUserForLogin(usersLogin, 'técnico', '1234')?.id, 'u-tecnico');
-assert.equal(store.findUserForLogin(usersLogin, 'Dono', '0000'), null);
-assert.equal(store.findUserForLogin(usersLogin, 'Dono', ''), null);
-assert.equal(store.findUserForLogin(usersLogin, 'Zé', '1234'), null);
-assert.equal(store.findUserForLogin(usersLogin, '', '1234'), null);
-assert.equal(store.findUserForLogin(usersLogin, '   ', '1234'), null);
-const dup = [...usersLogin, { id: 'u-dono2', name: 'dono', role: 'caixa', pin: '9999' }];
-assert.equal(store.findUserForLogin(dup, 'Dono', '1234')?.id, 'u-admin');
-assert.equal(store.findUserForLogin(dup, 'Dono', '9999'), null);
+// 18. Login padrão REMOVIDO na Fase 1 de segurança (08/12): a verificação
+// de senha não acontece mais no cliente — o App chama POST /api/login e
+// entra com signInWithCustomToken (ver api/login.ts e tests/serverAuth.mjs).
+// findUserForLogin foi apagada de propósito: manter qualquer comparação de
+// PIN no cliente seria voltar a expor as credenciais. O que fica garantido
+// aqui: o seed não traz PIN e nenhum usuário carregado guarda PIN.
+assert.equal(typeof store.findUserForLogin, 'undefined');
+assert.ok(store.seedDB().users.every((u) => !('pin' in u)));
 
 console.log('OK — 18 grupos de asserções passaram.');
