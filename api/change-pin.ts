@@ -14,17 +14,17 @@
 //
 // A senha nova precisa ter pelo menos 4 caracteres. Ao trocar, o PIN
 // legado em texto puro (se ainda existir no doc do usuário) é apagado.
-import { getAdmin, type AdminDeps } from './_lib/admin';
-import { DELETE_FIELD } from './_lib/types';
-import { hashPin, verifyPin } from './_lib/crypto';
+import { getAdmin, type AdminDeps } from './_lib/admin.js';
+import { DELETE_FIELD } from './_lib/types.js';
+import { hashPin, verifyPin } from './_lib/crypto.js';
 import {
   bearerToken,
   readJsonBody,
   send,
   type ApiRequest,
   type ApiResponse,
-} from './_lib/http';
-import { GENERIC_LOGIN_ERROR, SEED_PIN, SEED_USER_IDS } from './login';
+} from './_lib/http.js';
+import { GENERIC_LOGIN_ERROR, SEED_PIN, SEED_USER_IDS } from './login.js';
 
 export const CHANGE_PIN_MIN_LENGTH = 4;
 
