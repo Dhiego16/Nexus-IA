@@ -2,44 +2,82 @@
 // Publicar no console do Firebase: Firestore Database → Regras → colar
 // este arquivo inteiro → Publicar.
 //
-// Só quem está autenticado (o app usa autenticação anônima do Firebase)
-// pode ler e escrever. Sem login anônimo, nada passa — é por isso que a
-// autenticação anônima precisa estar habilitada no console (Authentication
-// → Sign-in method → Anonymous → Ativar).
+// FASE 1 DE SEGURANÇA: acabou o acesso anônimo. Só entra quem fez login
+// no servidor (POST /api/login → custom token com claim { role }).
+// As senhas vivem SÓ como hash scrypt na coleção `credentials/{userId}`,
+// que nenhum cliente lê ou escreve — só o Admin SDK (funções em api/).
+// O cliente nunca envia nem guarda PIN (ver cloudSync.dbToDocs e
+// store.normalizeDB).
 //
-// Não há regra por perfil (admin/caixa/técnico): o controle de acesso por
-// perfil continua sendo o PIN dentro do app. As regras aqui só garantem
-// que ninguém de fora do app lê ou escreve no banco.
+// Resumo das regras:
+// - users: leitura para qualquer autenticado (a UI precisa dos nomes);
+//   escrita só admin E sem o campo `pin` no dado enviado; exclusão só admin.
+// - credentials: leitura e escrita negadas para qualquer cliente.
+// - customers/products/orders/sales/expenses/cashSessions/notifications:
+//   leitura/escrita para autenticado com role admin, caixa ou tecnico.
+// - meta/settings: leitura autenticado; escrita só admin (a aba "Dados da
+//   loja" só deixa o admin salvar — ver Notifications.tsx).
+// - meta/counters: leitura/escrita autenticado (a reserva de número de
+//   OS/venda precisa escrever).
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{id} {
-      allow read, write: if request.auth != null;
+    function isAuthed() {
+      return request.auth != null;
     }
+    function role() {
+      return request.auth.token.role;
+    }
+    function isAdmin() {
+      return isAuthed() && role() == 'admin';
+    }
+    function isStaff() {
+      return isAuthed() && role() in ['admin', 'caixa', 'tecnico'];
+    }
+
+    match /users/{id} {
+      allow read: if isAuthed();
+      // Escrita só admin — e nunca com o campo `pin` (senha em texto
+      // puro não entra mais no banco por nenhum caminho).
+      allow create, update: if isAdmin() && !('pin' in request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Credenciais (hash scrypt + bloqueio): nenhum cliente lê ou escreve.
+    // Só o Admin SDK, nas funções em api/ (login, change-pin).
+    match /credentials/{id} {
+      allow read, write: if false;
+    }
+
     match /customers/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /products/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /orders/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /sales/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /expenses/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /cashSessions/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
     match /notifications/{id} {
-      allow read, write: if request.auth != null;
+      allow read, write: if isStaff();
     }
-    match /meta/{doc} {
-      allow read, write: if request.auth != null;
+
+    match /meta/settings {
+      allow read: if isAuthed();
+      allow write: if isAdmin();
+    }
+    match /meta/counters {
+      allow read, write: if isAuthed();
     }
   }
 }
