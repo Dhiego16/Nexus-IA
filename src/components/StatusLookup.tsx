@@ -1,31 +1,59 @@
+// Consulta pública do status do aparelho — sem login e sem acesso ao banco:
+// busca POST /api/status (nº da OS + telefone) e renderiza SÓ os campos
+// que o servidor devolve. Nunca recebe o db, nunca chama initCloud.
 import { useState } from 'react';
-import type { DB } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, fmtDate, orderTotal, phoneMatches, warrantyEndDate } from '../store';
+import { brl, fmtDate } from '../store';
 
-export default function StatusLookup({ db }: { db: DB }) {
+interface PublicStatus {
+  number: number;
+  status: string;
+  deviceBrand: string;
+  deviceModel: string;
+  expectedDate: string;
+  diagnosis: string;
+  serviceDone: string;
+  total: number;
+  paid: boolean;
+  warrantyMonths: number;
+  warrantyValidUntil: string | null;
+  shopPhone: string;
+}
+
+export default function StatusLookup() {
   const [number, setNumber] = useState('');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
-  const [foundId, setFoundId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [order, setOrder] = useState<PublicStatus | null>(null);
 
-  const order = db.orders.find((o) => o.id === foundId);
-
-  function lookup(e: React.FormEvent) {
+  async function lookup(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setOrder(null);
     const num = Number(number);
-    if (!number.trim() || Number.isNaN(num)) { setError('Informe o número da OS.'); setFoundId(''); return; }
-    const o = db.orders.find((x) => x.number === num);
-    if (!o) { setError('OS não encontrada. Confira o número.'); setFoundId(''); return; }
-    const customer = db.customers.find((c) => c.id === o.customerId);
-    // Telefone vazio ou curto nunca confere (antes, endsWith('') deixava passar).
-    if (!customer || !phoneMatches(customer.phone, phone)) {
-      setError('Telefone não confere com o cadastro desta OS.');
-      setFoundId('');
+    if (!number.trim() || Number.isNaN(num)) {
+      setError('Informe o número da OS.');
       return;
     }
-    setFoundId(o.id);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ number: num, phone }),
+      });
+      const data = (await res.json().catch(() => ({}))) as PublicStatus & { error?: string };
+      if (!res.ok) {
+        setError(data.error || 'OS não encontrada ou telefone não confere.');
+        return;
+      }
+      setOrder(data);
+    } catch {
+      setError('Não foi possível falar com o servidor. Verifique a internet e tente novamente.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -39,7 +67,7 @@ export default function StatusLookup({ db }: { db: DB }) {
             <div className="field"><label>Telefone cadastrado</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(62) 99999-9999" /></div>
           </div>
           {error && <p className="error">{error}</p>}
-          <button className="btn block" type="submit">Consultar status</button>
+          <button className="btn block" type="submit" disabled={loading}>{loading ? 'Consultando…' : 'Consultar status'}</button>
         </form>
         {order && (
           <div style={{ marginTop: 20 }}>
@@ -48,7 +76,7 @@ export default function StatusLookup({ db }: { db: DB }) {
             <ul className="timeline">
               {ORDER_STATUSES.map((s) => {
                 const idx = ORDER_STATUSES.indexOf(s);
-                const cur = ORDER_STATUSES.indexOf(order.status);
+                const cur = ORDER_STATUSES.indexOf(order.status as (typeof ORDER_STATUSES)[number]);
                 return (
                   <li key={s} className={idx < cur ? 'done' : idx === cur ? 'current' : ''}>
                     <span className="dot">{idx < cur ? '✓' : idx + 1}</span>
@@ -59,13 +87,13 @@ export default function StatusLookup({ db }: { db: DB }) {
             </ul>
             {order.diagnosis && <p><strong>Diagnóstico:</strong> {order.diagnosis}</p>}
             {order.serviceDone && <p><strong>Serviço realizado:</strong> {order.serviceDone}</p>}
-            <p><strong>Valor:</strong> {brl(orderTotal(order))} {order.paid ? '(pago)' : '(a pagar na retirada)'}</p>
+            <p><strong>Valor:</strong> {brl(order.total)} {order.paid ? '(pago)' : '(a pagar na retirada)'}</p>
             <p><strong>Garantia:</strong>{' '}
-              {order.status === 'Entregue' && order.deliveredAt
-                ? `${db.settings.warrantyMonths} meses a partir da entrega — válida até ${fmtDate(warrantyEndDate(order.deliveredAt, db.settings.warrantyMonths))}`
-                : `${db.settings.warrantyMonths} meses a partir da entrega do aparelho.`}
+              {order.status === 'Entregue' && order.warrantyValidUntil
+                ? `${order.warrantyMonths} meses a partir da entrega — válida até ${fmtDate(order.warrantyValidUntil)}`
+                : `${order.warrantyMonths} meses a partir da entrega do aparelho.`}
             </p>
-            <p className="muted small">Dúvidas? Fale com a loja no WhatsApp {db.settings.phone}.</p>
+            {order.shopPhone && <p className="muted small">Dúvidas? Fale com a loja no WhatsApp {order.shopPhone}.</p>}
           </div>
         )}
       </div>
