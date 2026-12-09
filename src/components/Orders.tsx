@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { brl, buildNotificationMessage, fmtDate, fmtDateTime, orderTotal, todayISO, uid, whatsappLink } from '../store';
+import { reserveOrderNumber } from '../cloud';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
 
 function statusPill(s: OrderStatus): string {
@@ -228,6 +229,8 @@ function OrderForm({
   const [expected, setExpected] = useState(todayISO());
   const [labor, setLabor] = useState(0);
   const [error, setError] = useState('');
+  // Trava contra duplo envio enquanto o número da OS é reservado na nuvem.
+  const [saving, setSaving] = useState(false);
 
   // Esc fecha o modal
   useEffect(() => {
@@ -237,8 +240,9 @@ function OrderForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     let cid = customerId;
     if (customerId === '__new__') {
       if (!newName.trim() || !newPhone.trim()) { setError('Informe nome e telefone do cliente.'); return; }
@@ -247,9 +251,15 @@ function OrderForm({
     }
     if (!cid) { setError('Selecione ou cadastre um cliente.'); return; }
     if (!brand.trim() || !model.trim() || !defect.trim()) { setError('Informe marca, modelo e defeito do aparelho.'); return; }
+    setSaving(true);
+    // Reserva o número na nuvem (transação atômica) para dois computadores
+    // nunca criarem duas OS com o mesmo número. Sem nuvem (offline), usa
+    // o contador local como antes.
+    const reserved = await reserveOrderNumber(db.nextOrderNumber);
+    const number = reserved ?? db.nextOrderNumber;
     const order: ServiceOrder = {
       id: uid(),
-      number: db.nextOrderNumber,
+      number,
       customerId: cid,
       technicianId: user.role === 'tecnico' ? user.id : '',
       deviceBrand: brand.trim(),
@@ -271,7 +281,8 @@ function OrderForm({
       createdAt: new Date().toISOString(),
       deliveredAt: '',
     };
-    update((d) => { d.orders.push(order); d.nextOrderNumber += 1; });
+    update((d) => { d.orders.push(order); d.nextOrderNumber = Math.max(d.nextOrderNumber + 1, number + 1); });
+    setSaving(false);
     onCreated(order);
   }
 
@@ -316,7 +327,7 @@ function OrderForm({
           {error && <p className="error">{error}</p>}
           <div className="actions">
             <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="btn">Abrir OS</button>
+            <button type="submit" className="btn" disabled={saving}>{saving ? 'Abrindo…' : 'Abrir OS'}</button>
           </div>
         </form>
       </div>
