@@ -102,7 +102,27 @@ export function normalizeDB(parsed: unknown): DB {
     technicianId: o.technicianId || '',
     deliveredAt: (o as { deliveredAt?: string }).deliveredAt || '',
   }));
-  merged.sales = p.sales || [];
+  merged.sales = (p.sales || []).map((s) => {
+    // Migração Fase 2 (2b): orderId guardava o NÚMERO da OS como string;
+    // agora guarda o id. Vendas antigas têm o número resolvido para o id
+    // da OS de mesmo número; um número sem OS correspondente é descartado
+    // (a venda continua, só perde o vínculo com a OS).
+    const candidates: string[] = [
+      ...(Array.isArray((s as { orderIds?: unknown }).orderIds)
+        ? (s.orderIds as string[])
+        : []),
+      ...(s.orderId ? [s.orderId] : []),
+    ];
+    const byId = new Map((p.orders || []).map((o) => [o.id, o]));
+    const byNumber = new Map((p.orders || []).map((o) => [o.number, o]));
+    const ids: string[] = [];
+    for (const c of candidates) {
+      const resolved =
+        byId.get(c) ?? (Number(c) ? byNumber.get(Number(c)) : undefined);
+      if (resolved && !ids.includes(resolved.id)) ids.push(resolved.id);
+    }
+    return { ...s, orderId: ids[0] ?? null, orderIds: ids };
+  });
   merged.expenses = (p.expenses || []).map((e) => ({ ...e, kind: e.kind || 'despesa' }));
   merged.notifications = p.notifications || [];
   merged.nextOrderNumber = p.nextOrderNumber || base.nextOrderNumber;
@@ -197,6 +217,143 @@ export function whatsappLink(phone: string, message: string): string {
 
 export function orderTotal(o: { laborCost: number; parts: { price: number; qty: number }[]; discount: number }): number {
   return Math.max(0, o.laborCost + o.parts.reduce((s, p) => s + p.price * p.qty, 0) - o.discount);
+}
+
+/** Venda em dinheiro (a única que entra no saldo esperado do caixa). */
+export function isCashPayment(paymentMethod: string): boolean {
+  return paymentMethod === 'Dinheiro';
+}
+
+/** Total das vendas em dinheiro (vão para a gaveta do caixa). */
+export function cashSalesTotal(sales: { total: number; paymentMethod: string }[]): number {
+  return sales
+    .filter((s) => isCashPayment(s.paymentMethod))
+    .reduce((s, x) => s + x.total, 0);
+}
+
+/** Total das vendas fora do dinheiro (Pix/cartão: não entram na gaveta). */
+export function nonCashSalesTotal(sales: { total: number; paymentMethod: string }[]): number {
+  return sales
+    .filter((s) => !isCashPayment(s.paymentMethod))
+    .reduce((s, x) => s + x.total, 0);
+}
+
+/**
+ * Saldo esperado EM DINHEIRO do caixa (Fase 2, item 2a): o operador conta
+ * só o dinheiro da gaveta, então Pix e cartão não entram — antes o
+ * `expected` somava TODAS as vendas e o fechamento sempre dava diferença.
+ * Fórmula: abertura + vendas em Dinheiro + suprimento − despesas − sangrias.
+ */
+export function expectedCashBalance(
+  openingBalance: number,
+  sales: { total: number; paymentMethod: string }[],
+  expenses: { amount: number; kind: string }[],
+): number {
+  let out = openingBalance + cashSalesTotal(sales);
+  for (const e of expenses) {
+    if (e.kind === 'suprimento') out += e.amount;
+    else out -= e.amount; // despesa e sangria tiram dinheiro do caixa
+  }
+  return out;
+}
+
+/** Ids das OS presentes no carrinho, sem repetir, na ordem de entrada. */
+export function collectSaleOrderIds(items: { orderId?: string }[]): string[] {
+  const ids: string[] = [];
+  for (const it of items) {
+    if (it.orderId && !ids.includes(it.orderId)) ids.push(it.orderId);
+  }
+  return ids;
+}
+
+/** Ids das OS de uma venda (venda antiga só tem orderId). */
+export function saleOrderIds(sale: {
+  orderId: string | null;
+  orderIds?: string[];
+}): string[] {
+  if (sale.orderIds && sale.orderIds.length > 0) return [...sale.orderIds];
+  return sale.orderId ? [sale.orderId] : [];
+}
+
+/** Números das OS de uma venda, para o cupom (o id não é legível). */
+export function saleOrderNumbers(
+  sale: { orderId: string | null; orderIds?: string[] },
+  orders: { id: string; number: number }[],
+): number[] {
+  const out: number[] = [];
+  for (const id of saleOrderIds(sale)) {
+    const n = orders.find((o) => o.id === id)?.number;
+    if (typeof n === 'number') out.push(n);
+  }
+  return out;
+}
+
+/**
+ * Validação do formulário de nova OS, ANTES de qualquer escrita (Fase 2,
+ * item 2c): marca/modelo/defeito são validados antes de criar o cliente
+ * novo — antes, o cliente era criado primeiro e ficava órfão quando a
+ * validação falhava. Ordem das checagens: aparelho → cliente novo →
+ * cliente selecionado. Retorna a mensagem de erro ou null quando está ok.
+ */
+export function validateOrderForm(f: {
+  brand: string;
+  model: string;
+  defect: string;
+  customerId: string;
+  newName: string;
+  newPhone: string;
+}): string | null {
+  if (!f.brand.trim() || !f.model.trim() || !f.defect.trim()) {
+    return 'Informe marca, modelo e defeito do aparelho.';
+  }
+  if (f.customerId === '__new__') {
+    if (!f.newName.trim() || !f.newPhone.trim()) {
+      return 'Informe nome e telefone do cliente.';
+    }
+  } else if (!f.customerId) {
+    return 'Selecione ou cadastre um cliente.';
+  }
+  return null;
+}
+
+export interface CartStockProblem {
+  productId: string;
+  name: string;
+  /** Quantidade disponível no estoque (0 quando o produto não existe mais). */
+  available: number;
+  /** Quantidade pedida no carrinho. */
+  needed: number;
+}
+
+/**
+ * Checa o estoque de todo o carrinho de uma vez (Fase 2, item 2d): soma as
+ * quantidades por produto (o mesmo produto pode aparecer mais de uma vez)
+ * e ignora itens sem productId (item avulso e peças de OS, cuja baixa já
+ * foi feita quando entraram na OS). Retorna o primeiro problema ou null
+ * quando dá para vender.
+ */
+export function cartStockProblem(
+  items: { productId: string | null; name: string; qty: number }[],
+  products: { id: string; name: string; stock: number }[],
+): CartStockProblem | null {
+  const need = new Map<string, number>();
+  for (const it of items) {
+    if (!it.productId) continue;
+    need.set(it.productId, (need.get(it.productId) ?? 0) + it.qty);
+  }
+  for (const [id, qty] of need) {
+    const p = products.find((x) => x.id === id);
+    const available = p ? p.stock : 0;
+    if (!p || available < qty) {
+      return {
+        productId: id,
+        name: p ? p.name : 'Produto removido do estoque',
+        available,
+        needed: qty,
+      };
+    }
+  }
+  return null;
 }
 
 /** Confere o telefone da consulta pública: exige pelo menos 8 dígitos e
