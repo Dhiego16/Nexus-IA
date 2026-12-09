@@ -42,14 +42,14 @@ garantia padrão de 3 meses).
 - **Estoque:** peças e acessórios com custo, preço, entrada/saída manual e alerta de
   estoque baixo. Não dá para excluir um produto já usado numa OS.
 - **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio. Não dá para excluir um produto já usado numa OS.
-- **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio.
 - **Clientes:** cadastro com histórico de OS e WhatsApp.
 - **Painel do dono:** vendas de hoje e do mês, saídas de caixa, gráfico de 7 dias,
   vendas por forma de pagamento e reimpressão de cupons.
 - **WhatsApp:** a cada abertura de OS e mudança de status, o sistema gera o aviso na
   aba Avisos com mensagem montada a partir de modelos editáveis
-  (`{nome}`, `{aparelho}`, `{os}`, `{status}`, `{valor}`, `{previsao}`, `{loja}`,
-  `{endereco}`, `{whatsapp}`). Sem API oficial: o envio é com um toque no WhatsApp.
+  (`{nome}`, `{aparelho}`, `{os}`, `{status}`, `{valor}`, `{previsao}`,
+  `{garantia}`, `{loja}`, `{endereco}`, `{whatsapp}` — `{garantia}` é a
+  garantia da loja em meses, ex.: “3 meses”). Sem API oficial: o envio é com um toque no WhatsApp.
 - **Consulta do cliente:** na tela de acesso, “Consultar o status do meu aparelho”,
   pública e sem senha — pede o número da OS e o telefone cadastrado e mostra a etapa
   atual numa linha do tempo, previsão, diagnóstico e valor. Não expõe IMEI, senha do
@@ -106,17 +106,28 @@ internet voltar.
   o número da OS (em vez do id) são migradas na carga: o número é
   resolvido para o id da OS de mesmo número.
 - **Auth:** login pelo servidor (POST /api/login, PIN verificado contra
-  hash scrypt) e entrada no Firebase com custom token; não há mais login
-  anônimo. As regras (`firestore.rules`, no repo) só permitem
-  leitura/escrita para usuário autenticado com o custom token. O controle
-  por perfil (admin/caixa/técnico) continua sendo feito no app.
+  hash scrypt, bloqueio após 5 erros por 15 min) e entrada no Firebase com
+  custom token; não há mais login anônimo nem PIN em texto puro no banco.
+  A senha do aparelho do cliente só aparece para técnico e admin (o caixa
+  vê o campo mascarado) e o diagnóstico só é editável por técnico e admin
+  — as duas travas são de interface: as regras do Firestore permitem
+  escrita de OS para os três perfis. As regras (`firestore.rules`, no
+  repo) só permitem leitura/escrita para usuário autenticado com o custom
+  token. O controle por perfil (admin/caixa/técnico) continua sendo feito
+  no app.
 - **Config:** variáveis `VITE_FIREBASE_*` no Vercel (apiKey, authDomain,
-  projectId, storageBucket, messagingSenderId, appId). Sem elas, a nuvem
-  fica desligada e o app funciona só com localStorage, como antes.
-- **Para ligar (console do Firebase, feito à mão):** (1) Authentication →
-  Sign-in method → Anonymous → Ativar; (2) Firestore Database → Regras →
-  colar o conteúdo de `firestore.rules` → Publicar. Sem esses dois passos
-  o app mostra "Nuvem com erro" e continua só local.
+  projectId, storageBucket, messagingSenderId, appId) e
+  `FIREBASE_SERVICE_ACCOUNT` (chave da conta de serviço, JSON) para os
+  endpoints `/api/*`. Sem elas, a nuvem fica desligada e o app funciona
+  só com localStorage, como antes.
+- **Para ligar (console do Firebase, feito à mão):** (1) criar a variável
+  `FIREBASE_SERVICE_ACCOUNT` no Vercel com a chave da conta de serviço;
+  (2) fazer o redeploy para o novo login entrar em produção; (3) SÓ
+  DEPOIS do redeploy, Firestore Database → Regras → colar o conteúdo de
+  `firestore.rules` → Publicar. Publicar as regras antes do redeploy
+  quebra o login da produção antiga, que ainda usa o login anônimo
+  removido na Fase 1. Sem esses passos o app mostra "Nuvem com erro" e
+  continua só local.
 
 ## Desenvolvimento
 
@@ -124,7 +135,7 @@ internet voltar.
 npm install
 npm run dev     # ambiente local
 npm run build   # build de produção (tsc + vite)
-npm test        # testes de lógica (91 grupos: migração, comissão, caixa, sincronização, Fase 2)
+npm test        # testes de lógica (115 grupos: migração, comissão, caixa, sincronização, Fase 2, previsão e Fase 3)
 ```
 
 Deploy automático no Vercel a cada push na branch `main`.
