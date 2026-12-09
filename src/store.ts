@@ -14,8 +14,14 @@ export const DEFAULT_TEMPLATES: Record<string, string> = {
   'Pronto':
     'Olá {nome}! Seu {aparelho} está pronto! OS {os} — valor {valor}. Pode retirar na {loja}: {endereco}. WhatsApp {whatsapp}',
   'Entregue':
-    'Obrigado, {nome}! Seu {aparelho} (OS {os}) foi entregue. A garantia é de 3 meses. Qualquer coisa, chama a gente: {whatsapp} — {loja}',
+    'Obrigado, {nome}! Seu {aparelho} (OS {os}) foi entregue. A garantia é de {garantia}. Qualquer coisa, chama a gente: {whatsapp} — {loja}',
 };
+
+/** Modelo antigo de "Entregue" (Fase 3, item 3c): trazia "3 meses" fixo.
+ * Só serve para a migração em normalizeDB — modelo editado à mão não é
+ * tocado. */
+export const OLD_ENTREGUE_TEMPLATE =
+  'Obrigado, {nome}! Seu {aparelho} (OS {os}) foi entregue. A garantia é de 3 meses. Qualquer coisa, chama a gente: {whatsapp} — {loja}';
 
 export function defaultSettings(): Settings {
   return {
@@ -94,6 +100,13 @@ export function normalizeDB(parsed: unknown): DB {
   );
   merged.settings = { ...base.settings, ...(p.settings || {}) };
   merged.settings.templates = { ...base.settings.templates, ...((p.settings || {}).templates || {}) };
+  // Migração Fase 3 (3c): o modelo de "Entregue" guardado trazia "3 meses"
+  // fixo; o novo usa {garantia} (warrantyMonths). Só migra quando o texto
+  // guardado é exatamente o padrão antigo — modelo editado à mão fica
+  // intacto (o dono edita os modelos em Avisos → Modelos).
+  if (merged.settings.templates['Entregue'] === OLD_ENTREGUE_TEMPLATE) {
+    merged.settings.templates['Entregue'] = DEFAULT_TEMPLATES['Entregue'];
+  }
   merged.cashSessions = p.cashSessions || [];
   merged.customers = p.customers || [];
   merged.products = p.products || [];
@@ -157,8 +170,40 @@ export function brl(v: number): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+/**
+ * Data local de Brasília (America/Sao_Paulo) no formato "YYYY-MM-DD".
+ * Sem horário de verão desde 2019, mas o fuso é pedido por nome (Intl)
+ * em vez de offset fixo, para não depender do fuso da máquina da loja.
+ * O `now` opcional existe para os testes fixarem o instante.
+ */
+export function dateInSaoPaulo(d: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/**
+ * Hoje em Brasília (Fase 3, item 3a): antes usava toISOString(), que é
+ * UTC — depois das 21h a data já virava amanhã e o "Caixa do dia" (e a
+ * previsão padrão da OS nova, e o deliveredAt) mostravam o dia errado.
+ */
+export function todayISO(now: Date = new Date()): string {
+  return dateInSaoPaulo(now);
+}
+
+/**
+ * Dia (em Brasília) de um instante ISO gravado. Valores antigos só com
+ * data ("2026-12-09", como o deliveredAt) voltam intactos; timestamps
+ * completos (createdAt de vendas/despesas, em UTC) são convertidos para
+ * o dia local — uma venda das 22h conta no dia 09/12, não no 10/12.
+ */
+export function dayISO(iso: string): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return dateInSaoPaulo(new Date(iso));
 }
 
 export function fmtDate(iso: string): string {
@@ -215,7 +260,7 @@ export function normalizeExpectedDate(v: string): string {
 
 export function renderTemplate(
   template: string,
-  vars: { nome: string; aparelho: string; os: string; status: string; valor: string; previsao: string; loja: string; endereco: string; whatsapp: string },
+  vars: { nome: string; aparelho: string; os: string; status: string; valor: string; previsao: string; garantia: string; loja: string; endereco: string; whatsapp: string },
 ): string {
   return template
     .replaceAll('{nome}', vars.nome)
@@ -224,9 +269,15 @@ export function renderTemplate(
     .replaceAll('{status}', vars.status)
     .replaceAll('{valor}', vars.valor)
     .replaceAll('{previsao}', vars.previsao)
+    .replaceAll('{garantia}', vars.garantia)
     .replaceAll('{loja}', vars.loja)
     .replaceAll('{endereco}', vars.endereco)
     .replaceAll('{whatsapp}', vars.whatsapp);
+}
+
+/** "3 meses" / "1 mês" a partir de settings.warrantyMonths (Fase 3, 3c). */
+export function warrantyText(months: number): string {
+  return `${months} ${months === 1 ? 'mês' : 'meses'}`;
 }
 
 export function buildNotificationMessage(
@@ -244,10 +295,51 @@ export function buildNotificationMessage(
     status,
     valor: brl(Math.max(0, total)),
     previsao: fmtExpectedDate(order.expectedDate),
+    garantia: warrantyText(settings.warrantyMonths),
     loja: settings.shopName,
     endereco: settings.address,
     whatsapp: settings.phone,
   });
+}
+
+/** OS entregue sem pagamento (Fase 3, item 3b): ao sair de "Pronto" ela
+ * some da lista "Cobrar OS" do PDV sem deixar rastro. */
+export function isDeliveredUnpaid(order: { status: OrderStatus; paid: boolean }): boolean {
+  return order.status === 'Entregue' && !order.paid;
+}
+
+/**
+ * Texto do aviso de entrega sem pagamento — null quando não há o que
+ * avisar (OS paga, ou status diferente de Entregue). Quem chama mostra
+ * com confirmPopup e só entrega se o usuário confirmar.
+ */
+export function deliveredUnpaidWarning(
+  order: { number: number; status: OrderStatus; paid: boolean },
+  total: number,
+): string | null {
+  if (!isDeliveredUnpaid(order)) return null;
+  return `A OS #${order.number} ainda não foi paga (${brl(total)}). Ao marcar como Entregue ela some da lista "Cobrar OS" do PDV. Confirmar a entrega sem pagamento?`;
+}
+
+/**
+ * Quem pode editar o diagnóstico (Fase 3, item 3d): só técnico e admin.
+ * TRAVA DE INTERFACE: as regras do Firestore permitem escrita de OS
+ * para caixa/técnico/admin, então um caixa com acesso ao console ainda
+ * conseguiria alterar — a trava vale para o uso normal no app.
+ */
+export function canEditDiagnosis(role: string): boolean {
+  return role !== 'caixa';
+}
+
+/**
+ * Quem pode ver a senha do aparelho do cliente (Fase 3, item 3f, LGPD):
+ * só técnico e admin. Mesma limitação da trava de diagnóstico: é uma
+ * trava de interface — o campo continua no documento da OS no Firestore
+ * (o técnico precisa dele no outro computador) e a consulta pública
+ * /api/status nunca o devolve (ver tests/serverAuth.mjs).
+ */
+export function canSeeDevicePassword(role: string): boolean {
+  return role !== 'caixa';
 }
 
 export function whatsappLink(phone: string, message: string): string {
@@ -419,12 +511,14 @@ export function daysSince(iso: string): number {
   return Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86400000));
 }
 
-/** Data final da garantia: meses a somar a partir da entrega (ISO). */
+/** Data final da garantia: meses a somar a partir da entrega (ISO).
+ * Aceita deliveredAt antigo só-data ("2026-12-09") e o formato novo;
+ * a data de saída é o dia local de Brasília (ver dateInSaoPaulo). */
 export function warrantyEndDate(startISO: string, months: number): string {
   if (!startISO) return '';
   const d = new Date(startISO.length === 10 ? startISO + 'T12:00:00' : startISO);
   d.setMonth(d.getMonth() + Math.max(0, months));
-  return d.toISOString().slice(0, 10);
+  return dateInSaoPaulo(d);
 }
 
 /** Lucro do mês: vendas + suprimento − despesa − sangria.
