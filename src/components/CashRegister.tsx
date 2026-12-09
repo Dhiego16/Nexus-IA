@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DB, User } from '../types';
 import { brl, fmtDateTime, todayISO, uid } from '../store';
+import { alertPopup, confirmPopup } from '../popupQueue';
 
 export default function CashRegister({
   db,
@@ -67,12 +68,12 @@ export default function CashRegister({
     setMoveAmount(0);
   }
 
-  function closeCash(e: React.FormEvent) {
+  async function closeCash(e: React.FormEvent) {
     e.preventDefault();
     if (!openSession) return;
-    if (counted === null) { alert('Conte o dinheiro do caixa e digite o valor contado antes de fechar.'); return; }
+    if (counted === null) { await alertPopup('Conte o dinheiro do caixa e digite o valor contado antes de fechar.'); return; }
     const diff = counted - expected;
-    if (!confirm(`Fechar o caixa com ${brl(counted)} contado? Saldo esperado: ${brl(expected)} (diferença: ${brl(diff)}).`)) return;
+    if (!(await confirmPopup(`Fechar o caixa com ${brl(counted)} contado? Saldo esperado: ${brl(expected)} (diferença: ${brl(diff)}).`))) return;
     update((d) => {
       const s = d.cashSessions.find((x) => x.id === openSession.id);
       if (s) { s.closedAt = new Date().toISOString(); s.closingBalance = counted; s.closedBy = user.name; }
