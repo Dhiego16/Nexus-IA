@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "firebase": "^13.4.0",
+    "firebase-admin": "^14.6.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
@@ -17,7 +18,8 @@
     "build": "tsc && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs && node tests/stockVisibility.mjs && node tests/statusToast.mjs"
+    "test": "node tests/smoke.mjs && node tests/cloudSync.mjs && node tests/popup.mjs && node tests/stockVisibility.mjs && node tests/statusToast.mjs && node tests/serverAuth.mjs",
+    "typecheck:api": "tsc --noEmit -p tsconfig.api.json"
   },
   "type": "module",
   "version": "1.0.0"
