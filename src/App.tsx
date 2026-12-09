@@ -38,7 +38,6 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   // Cliente pré-selecionado para a próxima OS (botão "Nova OS" em Clientes)
   const [newOrderCustomerId, setNewOrderCustomerId] = useState<string | null>(null);
-  const anyDefaultPin = db.users.some((u) => u.pin === '1234');
 
   useEffect(() => {
     if (db.users.length > 0 && !selectedUserId) setSelectedUserId(db.users[0].id);
@@ -131,7 +130,6 @@ export default function App() {
         <div className="login-card">
           <img className="logo" src={LOGO_DATA_URI} alt="Kactu's Assistência Técnica" />
           <h1>{db.settings.shopName}</h1>
-          <p className="sub">{db.settings.address} • WhatsApp {db.settings.phone}</p>
           <form onSubmit={login}>
             <div className="field">
               <label>Quem está acessando?</label>
@@ -148,26 +146,6 @@ export default function App() {
             {loginError && <p className="error">{loginError}</p>}
             <button className="btn block" type="submit">Entrar</button>
           </form>
-          {anyDefaultPin && (
-            <p className="muted small" style={{ marginTop: 14 }}>PIN inicial de alguns perfis ainda é <strong>1234</strong> — troque em Avisos → Equipe.</p>
-          )}
-          <div className="notice">
-            {cloudStatus === 'online' && (
-              <><strong>Nuvem ativa:</strong> os dados sincronizam entre os computadores da loja em tempo real.</>
-            )}
-            {cloudStatus === 'offline' && (
-              <><strong>Sem internet:</strong> os dados estão sendo salvos só neste aparelho e sincronizam quando a internet voltar.</>
-            )}
-            {cloudStatus === 'connecting' && (
-              <><strong>Conectando à nuvem…</strong></>
-            )}
-            {cloudStatus === 'error' && (
-              <><strong>Nuvem com erro:</strong> os dados estão sendo salvos só neste aparelho. Confira as regras e a autenticação anônima no console do Firebase.</>
-            )}
-            {cloudStatus === 'off' && (
-              <><strong>Versão Vercel:</strong> os dados ficam salvos neste navegador/aparelho (localStorage) e não sincronizam entre o caixa e o técnico em aparelhos diferentes. A sincronização multi-aparelho vem numa fase 2, com backend.</>
-            )}
-          </div>
           <button className="link-btn" onClick={() => setShowLookup(true)}>Consultar o status do meu aparelho</button>
         </div>
       </div>
