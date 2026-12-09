@@ -86,6 +86,13 @@ export interface SaleItem {
   name: string;
   price: number;
   qty: number;
+  /**
+   * Id da OS que originou este item (só nos itens carregados por
+   * "Cobrar OS" no PDV). Antes a OS era achada pelo nome do item
+   * ("OS #N ..."), o que marcava como paga só a primeira OS do carrinho
+   * (Fase 2, item 2b). Ver Pos.chargeOrder / Pos.finishSale.
+   */
+  orderId?: string;
 }
 
 export interface Sale {
@@ -97,7 +104,19 @@ export interface Sale {
   total: number;
   paymentMethod: string;
   change: number;
+  /**
+   * Id da primeira OS cobrada nesta venda (compatibilidade: até a Fase 2
+   * guardava o NÚMERO da OS como string; agora guarda o id — vendas
+   * antigas têm o número resolvido para o id em normalizeDB, store.ts).
+   */
   orderId: string | null;
+  /**
+   * Todas as OS cobradas nesta venda, na ordem em que entraram no
+   * carrinho. `orderId` é sempre o primeiro da lista (ou null quando não
+   * há OS). Antes só a primeira OS do carrinho era marcada como paga
+   * (Fase 2, item 2b).
+   */
+  orderIds: string[];
   customerId: string | null;
   cashier: string;
   createdAt: string;
