@@ -379,7 +379,7 @@ export function PrintPreview({
           <span className="spacer" />
           <span className="kbd-hint">Dica: a folha A4 já sai em retrato, numa folha só; na térmica, escolha a impressora de cupom.</span>
         </div>
-        <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 16, background: '#f8fafc', maxHeight: 380, overflow: 'auto' }}>
+        <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 16, background: 'var(--bg)', maxHeight: 380, overflow: 'auto' }}>
           {children}
         </div>
         <div className="actions">
