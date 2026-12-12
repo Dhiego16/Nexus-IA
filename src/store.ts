@@ -28,6 +28,7 @@ export function defaultSettings(): Settings {
     shopName: "Kactu's Assistência Técnica",
     address: 'Rua 23, em frente ao Terminal de Ônibus - Senador Canedo',
     phone: '(62) 99128-2841',
+    cnpj: '28.814.302/0001-12',
     warrantyMonths: 3,
     commissionPercent: 20,
     templates: { ...DEFAULT_TEMPLATES },
