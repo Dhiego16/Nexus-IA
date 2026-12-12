@@ -51,7 +51,7 @@ export function PrintDoc({
       {/* Sem @page o navegador usa o padrão da impressora — na loja a
           folha A4 saía em paisagem. A4 é sempre retrato, uma folha só.
           Na térmica não declaramos página: vale o papel do driver. */}
-      {format === 'a4' && <style>{'@page { size: A4 portrait; margin: 12mm; }'}</style>}
+      {format === 'a4' && <style>{'@page { size: A4 portrait; margin: 10mm; }'}</style>}
       <div className={cls} id="print-area">
         {format === 'a4' && order ? (
           <OsA4 settings={settings} order={order} customer={customer} technicianName={technicianName} printedBy={printedBy} />
