@@ -62,6 +62,20 @@ export function canSeeProduct(p: Product, role: string): boolean {
   return visibleCategories(role).includes(p.category);
 }
 
+/**
+ * Acha o produto pelo código de barras exato (bipador). O leitor digita
+ * o código e aperta Enter, como um teclado — o PDV chama isto no Enter
+ * da busca. Código vazio ou produto sem código nunca casa.
+ */
+export function findProductByBarcode<T extends { barcode?: string }>(
+  products: T[],
+  code: string,
+): T | undefined {
+  const c = code.trim();
+  if (!c) return undefined;
+  return products.find((p) => (p.barcode || '').trim() === c);
+}
+
 export function seedDB(): DB {
   return {
     // Usuários sem PIN: a senha inicial ('1234') só existe no servidor,
@@ -110,7 +124,10 @@ export function normalizeDB(parsed: unknown): DB {
   }
   merged.cashSessions = p.cashSessions || [];
   merged.customers = p.customers || [];
-  merged.products = p.products || [];
+  merged.products = (p.products || []).map((prod) => ({
+    ...prod,
+    barcode: prod.barcode || '',
+  }));
   merged.orders = (p.orders || []).map((o) => ({
     ...o,
     technicianId: o.technicianId || '',
