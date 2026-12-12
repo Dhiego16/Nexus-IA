@@ -177,7 +177,7 @@ export default function Orders({
       )}
       {printOrder && (
         <>
-          <PrintDoc format={printFormat} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} />
+          <PrintDoc format={printFormat} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} technicianName={techName(printOrder.technicianId)} printedBy={user.name} />
           <PrintPreview title={`Imprimir OS #${printOrder.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintOrder(null)}>
             <PrintDocPreview order={printOrder} customerName={customerName(printOrder.customerId)} />
           </PrintPreview>
