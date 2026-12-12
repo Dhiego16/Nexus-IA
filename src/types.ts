@@ -161,6 +161,9 @@ export interface Settings {
   shopName: string;
   address: string;
   phone: string;
+  /** CNPJ da loja, impresso no cabeçalho da OS em A4. Ausente em
+   * configurações antigas — normalizeDB preenche o padrão da loja. */
+  cnpj?: string;
   warrantyMonths: number;
   commissionPercent: number;
   templates: Record<string, string>;
