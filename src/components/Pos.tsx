@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
-import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
+import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
@@ -36,8 +36,10 @@ export default function Pos({
 
   // PDV separado por perfil: atendente/caixa só vende acessórios; admin vê tudo.
   const products = useMemo(() => {
-    const q = search.toLowerCase();
-    return db.products.filter((p) => canSeeProduct(p, user.role) && (!q || p.name.toLowerCase().includes(q)));
+    const q = search.trim().toLowerCase();
+    return db.products.filter(
+      (p) => canSeeProduct(p, user.role) && (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q)),
+    );
   }, [db.products, search, user.role]);
 
   // Atalhos: "/" foca a busca, Ctrl+Enter finaliza a venda
@@ -65,6 +67,32 @@ export default function Pos({
       if (ex) return c.map((i) => (i.productId === productId ? { ...i, qty: i.qty + 1 } : i));
       return [...c, { productId, name: p.name, price: p.price, qty: 1 }];
     });
+  }
+
+  // Bipador: o leitor digita o código na busca e aperta Enter, como um
+  // teclado. Enter com código exato joga o produto no carrinho e limpa a
+  // busca para o próximo bipe; Enter com um único resultado da busca por
+  // nome faz o mesmo. Código longo sem cadastro avisa, para o bipe não
+  // falhar em silêncio.
+  function onSearchEnter() {
+    const code = search.trim();
+    if (!code) return;
+    const byBarcode = findProductByBarcode(
+      db.products.filter((p) => canSeeProduct(p, user.role)),
+      code,
+    );
+    const target = byBarcode || (products.length === 1 ? products[0] : undefined);
+    if (target) {
+      addProduct(target.id);
+      setSearch('');
+      searchRef.current?.focus();
+      return;
+    }
+    if (/^\d{8,}$/.test(code)) {
+      void alertPopup(`Código ${code} não cadastrado. Cadastre o produto no Estoque com esse código de barras.`);
+      setSearch('');
+      searchRef.current?.focus();
+    }
   }
 
   async function setQty(productId: string | null, name: string, delta: number) {
@@ -210,7 +238,15 @@ export default function Pos({
       <div className="pos-layout">
         <div className="panel">
           <div className="toolbar">
-            <input ref={searchRef} type="search" placeholder="Buscar produto…  ( / )" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input
+              ref={searchRef}
+              type="search"
+              placeholder="Buscar produto ou bipar código…  ( / )"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSearchEnter(); } }}
+              autoFocus
+            />
             <span className="spacer" />
             <span className="muted small">{products.length} produto(s)</span>
           </div>
