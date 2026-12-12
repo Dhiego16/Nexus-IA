@@ -162,4 +162,19 @@ assert.match(store.buildNotificationMessage(settings, { ...ordemEditada, parts: 
 assert.equal(typeof store.findUserForLogin, 'undefined');
 assert.ok(store.seedDB().users.every((u) => !('pin' in u)));
 
-console.log('OK — 18 grupos de asserções passaram.');
+// 19. Bipador (12/12): código de barras exato acha o produto; código
+// vazio, produto sem código e código desconhecido não casam com nada.
+const comCodigo = [
+  { id: 'p1', name: 'Película 3D', barcode: '7891234567890' },
+  { id: 'p2', name: 'Capinha', barcode: '' },
+  { id: 'p3', name: 'Tela A14' },
+];
+assert.equal(store.findProductByBarcode(comCodigo, '7891234567890')?.id, 'p1');
+assert.equal(store.findProductByBarcode(comCodigo, ' 7891234567890 ')?.id, 'p1');
+assert.equal(store.findProductByBarcode(comCodigo, ''), undefined);
+assert.equal(store.findProductByBarcode(comCodigo, '0000000000000'), undefined);
+// normalizeDB completa barcode '' em produto antigo (backup/nuvem sem o campo)
+const migrado = store.normalizeDB({ products: [{ id: 'px', name: 'X', category: 'peca', cost: 1, price: 2, stock: 1, minStock: 0 }] });
+assert.equal(migrado.products[0].barcode, '');
+
+console.log('OK — 19 grupos de asserções passaram.');
