@@ -34,6 +34,7 @@ body {
 }
 button { font-family: inherit; cursor: pointer; }
 input, select, textarea { font-family: inherit; font-size: 15px; }
+::placeholder { color: #7c8da6; opacity: 1; }
 a { color: var(--blue-text); }
 
 /* ---------- Login / consulta pública ---------- */
