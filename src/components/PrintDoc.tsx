@@ -1,8 +1,27 @@
+import { createPortal } from 'react-dom';
 import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
-import { brl, fmtDateTime, fmtExpectedDate, orderTotal } from '../store';
+import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyText } from '../store';
 
 export type PrintFormat = 'thermal-80' | 'thermal-58' | 'a4';
+
+/**
+ * O documento impresso vive num portal direto no <body> (#print-root),
+ * fora da árvore do app. Antes ele ficava dentro da tela e a impressão
+ * escondia o resto com `visibility: hidden` — o conteúdo da tela, mesmo
+ * invisível, continuava ocupando altura e gerava uma segunda folha em
+ * branco. Com o portal, o CSS de impressão apaga os irmãos com
+ * `display: none` e só o documento pagina.
+ */
+function getPrintRoot(): HTMLElement {
+  let el = document.getElementById('print-root');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'print-root';
+    document.body.appendChild(el);
+  }
+  return el;
+}
 
 export function PrintDoc({
   format,
@@ -11,6 +30,8 @@ export function PrintDoc({
   customer,
   sale,
   orderNumbers,
+  technicianName,
+  printedBy,
 }: {
   format: PrintFormat;
   settings: Settings;
@@ -19,81 +40,311 @@ export function PrintDoc({
   sale?: Sale;
   /** Números das OS vinculadas à venda (o id não é legível no cupom). */
   orderNumbers?: number[];
+  /** Nome do técnico da OS (sai na tabela da folha A4). */
+  technicianName?: string;
+  /** Quem está imprimindo (rodapé da folha A4, como no modelo da loja). */
+  printedBy?: string;
 }) {
   const cls = `print-area ${format === 'a4' ? 'a4' : format}`;
-  return (
-    <div className={cls} id="print-area">
-      <div className="p-center">
-        <img src={LOGO_DATA_URI} alt={settings.shopName} style={{ maxHeight: format === 'a4' ? 110 : 90 }} />
-        <div><strong>{settings.shopName}</strong></div>
-        <div>{settings.address}</div>
-        <div>WhatsApp: {settings.phone}</div>
+  return createPortal(
+    <>
+      {/* Sem @page o navegador usa o padrão da impressora — na loja a
+          folha A4 saía em paisagem. A4 é sempre retrato, uma folha só.
+          Na térmica não declaramos página: vale o papel do driver. */}
+      {format === 'a4' && <style>{'@page { size: A4 portrait; margin: 12mm; }'}</style>}
+      <div className={cls} id="print-area">
+        {format === 'a4' && order ? (
+          <OsA4 settings={settings} order={order} customer={customer} technicianName={technicianName} printedBy={printedBy} />
+        ) : (
+          <>
+            <div className="p-center">
+              <img src={LOGO_DATA_URI} alt={settings.shopName} style={{ maxHeight: format === 'a4' ? 110 : 90 }} />
+              <div><strong>{settings.shopName}</strong></div>
+              <div>{settings.address}</div>
+              <div>WhatsApp: {settings.phone}</div>
+            </div>
+            <hr />
+            {order && (
+              <>
+                <div className="p-center"><strong>ORDEM DE SERVIÇO #{order.number}</strong></div>
+                <div>Data: {fmtDateTime(order.createdAt)}</div>
+                <div>Cliente: {customer?.name || '—'}</div>
+                <div>Telefone: {customer?.phone || '—'}</div>
+                <div>Aparelho: {order.deviceBrand} {order.deviceModel}</div>
+                <div>Defeito: {order.defect}</div>
+                {order.diagnosis && <div>Diagnóstico: {order.diagnosis}</div>}
+                {order.serviceDone && <div>Serviço: {order.serviceDone}</div>}
+                <div>Status: {order.status}</div>
+                <div>Previsão: {fmtExpectedDate(order.expectedDate)}</div>
+                <hr />
+                <table>
+                  <tbody>
+                    <tr><td>Mão de obra</td><td style={{ textAlign: 'right' }}>{brl(order.laborCost)}</td></tr>
+                    {order.parts.map((p, i) => (
+                      <tr key={i}><td>{p.qty}x {p.name}</td><td style={{ textAlign: 'right' }}>{brl(p.price * p.qty)}</td></tr>
+                    ))}
+                    {order.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(order.discount)}</td></tr>}
+                    <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(orderTotal(order))}</strong></td></tr>
+                    <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{order.paid ? `Pago (${order.paymentMethod || '—'})` : 'A receber'}</td></tr>
+                  </tbody>
+                </table>
+                <hr />
+                <div>Garantia de {settings.warrantyMonths} meses para o serviço e peças trocadas, conforme condições da loja.</div>
+              </>
+            )}
+            {sale && (
+              <>
+                <div className="p-center"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
+                <div>Data: {fmtDateTime(sale.createdAt)}</div>
+                <div>Atendente: {sale.cashier}</div>
+                {orderNumbers && orderNumbers.length > 0 && <div>OS vinculada: {orderNumbers.map((n) => `#${n}`).join(', ')}</div>}
+                <hr />
+                <table>
+                  <tbody>
+                    {sale.items.map((it, i) => (
+                      <tr key={i}><td>{it.qty}x {it.name}</td><td style={{ textAlign: 'right' }}>{brl(it.price * it.qty)}</td></tr>
+                    ))}
+                    {sale.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(sale.discount)}</td></tr>}
+                    <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(sale.total)}</strong></td></tr>
+                    <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{sale.paymentMethod}</td></tr>
+                    {sale.change > 0 && <tr><td>Troco</td><td style={{ textAlign: 'right' }}>{brl(sale.change)}</td></tr>}
+                  </tbody>
+                </table>
+                <hr />
+                <div>Garantia de {settings.warrantyMonths} meses para produtos e serviços, conforme condições da loja.</div>
+                <div className="p-center">Obrigado pela preferência!</div>
+                {format === 'a4' && (
+                  <div className="sig">
+                    <div>Cliente</div>
+                    <div>{settings.shopName}</div>
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
       </div>
-      <hr />
-      {order && (
-        <>
-          <div className="p-center"><strong>ORDEM DE SERVIÇO #{order.number}</strong></div>
-          <div>Data: {fmtDateTime(order.createdAt)}</div>
-          <div>Cliente: {customer?.name || '—'}</div>
-          <div>Telefone: {customer?.phone || '—'}</div>
-          <div>Aparelho: {order.deviceBrand} {order.deviceModel}</div>
-          <div>Defeito: {order.defect}</div>
-          {order.diagnosis && <div>Diagnóstico: {order.diagnosis}</div>}
-          {order.serviceDone && <div>Serviço: {order.serviceDone}</div>}
-          <div>Status: {order.status}</div>
-          <div>Previsão: {fmtExpectedDate(order.expectedDate)}</div>
-          <hr />
-          <table>
+    </>,
+    getPrintRoot(),
+  );
+}
+
+/** Fim da garantia (entrega + meses) já formatado, ou null sem entrega. */
+function warrantyUntil(order: ServiceOrder, months: number): string | null {
+  if (!order.deliveredAt) return null;
+  const d = new Date(order.deliveredAt.length === 10 ? order.deliveredAt + 'T12:00:00' : order.deliveredAt);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setMonth(d.getMonth() + months);
+  return fmtDate(d.toISOString());
+}
+
+/**
+ * OS em folha A4 no modelo que a loja já usava: formulário com caixas —
+ * cabeçalho com logo e número da OS, dados do cliente e do aparelho,
+ * defeito, laudo, peças/serviços com técnico e totais, forma de
+ * pagamento, termo de garantia e assinaturas. Campos que o sistema não
+ * guarda (CPF/CNPJ, acessórios) saem em branco para preencher à mão,
+ * como no formulário antigo.
+ */
+function OsA4({
+  settings,
+  order,
+  customer,
+  technicianName,
+  printedBy,
+}: {
+  settings: Settings;
+  order: ServiceOrder;
+  customer?: Customer | null;
+  technicianName?: string;
+  printedBy?: string;
+}) {
+  const partsTotal = order.parts.reduce((s, p) => s + p.price * p.qty, 0);
+  const subtotal = partsTotal + order.laborCost;
+  const total = orderTotal(order);
+  const until = warrantyUntil(order, settings.warrantyMonths);
+  const tech = technicianName || '—';
+  let item = 0;
+  return (
+    <>
+      <div className="os-form">
+        <div className="os-head">
+          <img src={LOGO_DATA_URI} alt={settings.shopName} />
+          <div className="os-head-info">
+            <div className="os-shop">{settings.shopName}</div>
+            <div>{settings.address}</div>
+            <div>WhatsApp: {settings.phone}</div>
+            {settings.cnpj && <div>CNPJ {settings.cnpj}</div>}
+          </div>
+          <div className="os-number">
+            <div className="os-number-label">Ordem de serviço</div>
+            <div className="os-number-value">#{order.number}</div>
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Cliente</div>
+          <div className="os-client-name">{customer?.name || '—'}</div>
+          <div className="os-grid">
+            <div className="os-field">
+              <div className="os-label">Telefone</div>
+              <div className="os-value">{customer?.phone || '—'}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">CPF/CNPJ</div>
+              <div className="os-value os-blank" />
+            </div>
+            <div className="os-field">
+              <div className="os-label">Data de entrada</div>
+              <div className="os-value">{fmtDateTime(order.createdAt)}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">Previsão de entrega</div>
+              <div className="os-value">{fmtExpectedDate(order.expectedDate)}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-grid">
+            <div className="os-field">
+              <div className="os-label">Marca</div>
+              <div className="os-value">{order.deviceBrand || '—'}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">Modelo</div>
+              <div className="os-value">{order.deviceModel || '—'}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">IMEI</div>
+              <div className="os-value">{order.imei || ''}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">Status</div>
+              <div className="os-value">{order.status}</div>
+            </div>
+            <div className="os-field">
+              <div className="os-label">Prioridade</div>
+              <div className="os-value">{order.priority}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Defeito reclamado</div>
+          <div className="os-text">{order.defect}</div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Laudo técnico / serviço executado</div>
+          <div className="os-text">
+            {[order.diagnosis, order.serviceDone].filter(Boolean).join('\n')}
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Acessórios</div>
+          <div className="os-text" />
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Peças substituídas / serviços</div>
+          <table className="os-items">
+            <thead>
+              <tr>
+                <th className="ctr">It.</th>
+                <th>Descrição</th>
+                <th>Técnico/Responsável</th>
+                <th className="ctr">Qtd</th>
+                <th className="num">Vlr. Un.</th>
+                <th className="num">Vlr. Total</th>
+              </tr>
+            </thead>
             <tbody>
-              <tr><td>Mão de obra</td><td style={{ textAlign: 'right' }}>{brl(order.laborCost)}</td></tr>
               {order.parts.map((p, i) => (
-                <tr key={i}><td>{p.qty}x {p.name}</td><td style={{ textAlign: 'right' }}>{brl(p.price * p.qty)}</td></tr>
+                <tr key={i}>
+                  <td className="ctr">{++item}</td>
+                  <td>{p.name}</td>
+                  <td>{tech}</td>
+                  <td className="ctr">{p.qty}</td>
+                  <td className="num">{brl(p.price)}</td>
+                  <td className="num">{brl(p.price * p.qty)}</td>
+                </tr>
               ))}
-              {order.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(order.discount)}</td></tr>}
-              <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(orderTotal(order))}</strong></td></tr>
-              <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{order.paid ? `Pago (${order.paymentMethod || '—'})` : 'A receber'}</td></tr>
+              {order.laborCost > 0 && (
+                <tr>
+                  <td className="ctr">{++item}</td>
+                  <td>Mão de obra</td>
+                  <td>{tech}</td>
+                  <td className="ctr">1</td>
+                  <td className="num">{brl(order.laborCost)}</td>
+                  <td className="num">{brl(order.laborCost)}</td>
+                </tr>
+              )}
+              {item === 0 && (
+                <tr>
+                  <td className="ctr">1</td>
+                  <td />
+                  <td>{tech}</td>
+                  <td className="ctr" />
+                  <td className="num" />
+                  <td className="num" />
+                </tr>
+              )}
             </tbody>
           </table>
-          <hr />
-          <div>Garantia de {settings.warrantyMonths} meses para o serviço e peças trocadas, conforme condições da loja.</div>
-          {format === 'a4' && (
-            <div className="sig">
-              <div>Cliente</div>
-              <div>{settings.shopName}</div>
+          <div className="os-totals">
+            <div className="p-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
+            {order.discount > 0 && (
+              <div className="p-row"><span>Desconto</span><span>- {brl(order.discount)}</span></div>
+            )}
+            <div className="p-row os-grand"><span>Total</span><span>{brl(total)}</span></div>
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Forma(s) de pagamento</div>
+          <div className="os-grid">
+            <div className="os-field">
+              <div className="os-label">Forma</div>
+              <div className="os-value">{order.paymentMethod || '—'}</div>
             </div>
-          )}
-        </>
-      )}
-      {sale && (
-        <>
-          <div className="p-center"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
-          <div>Data: {fmtDateTime(sale.createdAt)}</div>
-          <div>Atendente: {sale.cashier}</div>
-          {orderNumbers && orderNumbers.length > 0 && <div>OS vinculada: {orderNumbers.map((n) => `#${n}`).join(', ')}</div>}
-          <hr />
-          <table>
-            <tbody>
-              {sale.items.map((it, i) => (
-                <tr key={i}><td>{it.qty}x {it.name}</td><td style={{ textAlign: 'right' }}>{brl(it.price * it.qty)}</td></tr>
-              ))}
-              {sale.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(sale.discount)}</td></tr>}
-              <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(sale.total)}</strong></td></tr>
-              <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{sale.paymentMethod}</td></tr>
-              {sale.change > 0 && <tr><td>Troco</td><td style={{ textAlign: 'right' }}>{brl(sale.change)}</td></tr>}
-            </tbody>
-          </table>
-          <hr />
-          <div>Garantia de {settings.warrantyMonths} meses para produtos e serviços, conforme condições da loja.</div>
-          <div className="p-center">Obrigado pela preferência!</div>
-          {format === 'a4' && (
-            <div className="sig">
-              <div>Cliente</div>
-              <div>{settings.shopName}</div>
+            <div className="os-field">
+              <div className="os-label">Valor</div>
+              <div className="os-value">{brl(total)}</div>
             </div>
-          )}
-        </>
-      )}
-    </div>
+            <div className="os-field">
+              <div className="os-label">Pago?</div>
+              <div className="os-value">{order.paid ? 'SIM' : 'NÃO'}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="os-box">
+          <div className="os-label">Termo de garantia</div>
+          <div>
+            Garantimos apenas o que foi consertado. Perde a garantia quando a tela está
+            trincada/quebrada, oxidada ou manchada. Garantia de {warrantyText(settings.warrantyMonths)} a
+            partir da entrega{until ? `, válida até ${until}` : ''}.
+          </div>
+          <div style={{ marginTop: 8 }}>
+            Declaro estar recebendo o material constante nesta Ordem de Serviço devidamente reparado.
+          </div>
+          <div className="os-sig">
+            <div>
+              Assinatura do cliente
+              <br />
+              {(customer?.name || '').toUpperCase()}
+            </div>
+            <div>{settings.shopName}</div>
+          </div>
+        </div>
+      </div>
+      <div className="os-foot">
+        <span>{printedBy ? `Usuário: ${printedBy}` : ''}</span>
+        <span>Impresso em {fmtDateTime(new Date().toISOString())}</span>
+      </div>
+    </>
   );
 }
 
@@ -126,7 +377,7 @@ export function PrintPreview({
             <option value="a4">Folha A4 (com assinaturas)</option>
           </select>
           <span className="spacer" />
-          <span className="kbd-hint">Dica: na janela de impressão escolha a impressora térmica ou “Salvar como PDF”.</span>
+          <span className="kbd-hint">Dica: a folha A4 já sai em retrato, numa folha só; na térmica, escolha a impressora de cupom.</span>
         </div>
         <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 16, background: '#f8fafc', maxHeight: 380, overflow: 'auto' }}>
           {children}
