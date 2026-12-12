@@ -82,6 +82,10 @@ export interface Product {
   price: number;
   stock: number;
   minStock: number;
+  /** Código de barras (EAN) para o bipador. '' quando não cadastrado.
+   * O leitor USB/Bluetooth funciona como teclado: digita o código e
+   * aperta Enter — o PDV usa isso para jogar o produto no carrinho. */
+  barcode?: string;
 }
 
 export interface SaleItem {
