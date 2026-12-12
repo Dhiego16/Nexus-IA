@@ -111,7 +111,7 @@ export default function Dashboard({
         </div>
       )}
       {staleReady.length > 0 && (
-        <div className="alert-red" style={{ background: '#fef3c7', borderColor: '#f59e0b' }}>
+        <div className="alert-red" style={{ background: 'var(--amber-bg)', borderColor: '#b45309', color: '#fde68a' }}>
           <strong>OS pronta há dias sem retirar:</strong>{' '}
           {staleReady.map(({ order, days }) => {
             const c = db.customers.find((x) => x.id === order.customerId);
@@ -136,8 +136,8 @@ export default function Dashboard({
           {last7.map((d) => (
             <div key={d.label} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <span style={{ width: 52 }} className="small">{d.label}</span>
-              <div style={{ flex: 1, background: '#e2e8f0', borderRadius: 6, height: 18 }}>
-                <div style={{ width: `${Math.round((d.total / maxDay) * 100)}%`, background: '#0051a3', height: '100%', borderRadius: 6 }} />
+              <div style={{ flex: 1, background: 'var(--line)', borderRadius: 6, height: 18 }}>
+                <div style={{ width: `${Math.round((d.total / maxDay) * 100)}%`, background: 'var(--blue)', height: '100%', borderRadius: 6 }} />
               </div>
               <strong style={{ width: 100, textAlign: 'right' }}>{brl(d.total)}</strong>
             </div>
