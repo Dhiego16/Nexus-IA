@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DB, Product, User } from '../types';
-import { brl, canSeeProduct, lockedCategory, uid } from '../store';
+import { brl, canSeeProduct, findProductByBarcode, lockedCategory, uid } from '../store';
 import { alertPopup, confirmPopup } from '../popupQueue';
 
 export default function Stock({
@@ -16,6 +16,7 @@ export default function Stock({
   const [filter, setFilter] = useState('todos');
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
+  const [barcode, setBarcode] = useState('');
   // Tipo travado por perfil: técnico só cadastra peça, caixa só acessório.
   const locked = lockedCategory(user.role);
   const [category, setCategory] = useState<'peca' | 'acessorio'>(locked ?? 'peca');
@@ -33,18 +34,27 @@ export default function Stock({
     if (filter === 'baixo' && p.stock > p.minStock) return false;
     if (filter === 'peca' && p.category !== 'peca') return false;
     if (filter === 'acessorio' && p.category !== 'acessorio') return false;
-    return !search || p.name.toLowerCase().includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    return !q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q);
   });
 
   const lowCount = visibleProducts.filter((p) => p.stock <= p.minStock).length;
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || price <= 0) return;
-    const product: Product = { id: uid(), name: name.trim(), category, cost, price, stock, minStock };
+    const code = barcode.trim();
+    // Dois produtos com o mesmo código quebram o bipador no PDV
+    // (ele sempre acharia o primeiro) — barra o cadastro duplicado.
+    const dup = code ? findProductByBarcode(db.products, code) : undefined;
+    if (dup) {
+      await alertPopup(`O código ${code} já está cadastrado em "${dup.name}". Confira se não é o mesmo produto.`);
+      return;
+    }
+    const product: Product = { id: uid(), name: name.trim(), category, cost, price, stock, minStock, barcode: code };
     update((d) => { d.products.push(product); });
     setShowForm(false);
-    setName(''); setCost(0); setPrice(0); setStock(0); setMinStock(2);
+    setName(''); setBarcode(''); setCost(0); setPrice(0); setStock(0); setMinStock(2);
   }
 
   function adjust() {
@@ -84,7 +94,7 @@ export default function Stock({
           <tbody>
             {filtered.map((p) => (
               <tr key={p.id}>
-                <td><strong>{p.name}</strong></td>
+                <td><strong>{p.name}</strong>{p.barcode && <div className="muted small">{p.barcode}</div>}</td>
                 <td>{p.category === 'peca' ? 'Peça' : 'Acessório'}</td>
                 <td className="num">{brl(p.cost)}</td>
                 <td className="num">{brl(p.price)}</td>
@@ -120,6 +130,16 @@ export default function Stock({
             <h2>Novo produto</h2>
             <form onSubmit={submit}>
               <div className="field"><label>Nome</label><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Tela Samsung A14, película 3D, capinha…" autoFocus /></div>
+              <div className="field">
+                <label>Código de barras (opcional — bipe com o leitor ou digite)</label>
+                <input
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                  placeholder="Ex.: 7891234567890"
+                  inputMode="numeric"
+                />
+              </div>
               <div className="grid-2">
                 {locked ? (
                   <div className="field"><label>Tipo</label><input value={locked === 'peca' ? 'Peça' : 'Acessório'} readOnly /></div>
