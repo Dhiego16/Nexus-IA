@@ -4,7 +4,8 @@ import { ORDER_STATUSES } from '../types';
 import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
-import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
+import { PrintDoc, PrintPreview } from './PrintDoc';
+import { OS_PRINT_FORMAT } from '../printFormat';
 
 function statusPill(s: OrderStatus): string {
   if (s === 'Pronto') return 'pill green';
@@ -34,7 +35,6 @@ export default function Orders({
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState<ServiceOrder | null>(null);
   const [printOrder, setPrintOrder] = useState<ServiceOrder | null>(null);
-  const [printFormat, setPrintFormat] = useState<PrintFormat>('thermal-80');
 
   // Atalho: N abre nova OS (fora de campos de texto)
   useEffect(() => {
@@ -177,8 +177,8 @@ export default function Orders({
       )}
       {printOrder && (
         <>
-          <PrintDoc format={printFormat} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} technicianName={techName(printOrder.technicianId)} printedBy={user.name} />
-          <PrintPreview title={`Imprimir OS #${printOrder.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintOrder(null)}>
+          <PrintDoc format={OS_PRINT_FORMAT} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} technicianName={techName(printOrder.technicianId)} printedBy={user.name} />
+          <PrintPreview title={`Imprimir OS #${printOrder.number}`} format={OS_PRINT_FORMAT} onFormat={() => {}} allowedFormats={[OS_PRINT_FORMAT]} hint="A OS sai sempre em folha A4, com as assinaturas. Escolha a impressora A4 na janela de impressão." onClose={() => setPrintOrder(null)}>
             <PrintDocPreview order={printOrder} customerName={customerName(printOrder.customerId)} />
           </PrintPreview>
         </>
@@ -195,7 +195,7 @@ function PrintDocPreview({ order, customerName }: { order: ServiceOrder; custome
       <p>Status: {order.status} • Previsão: {fmtExpectedDate(order.expectedDate)}</p>
       <p>Mão de obra: {brl(order.laborCost)} • Peças: {order.parts.map((p) => `${p.qty}x ${p.name}`).join(', ') || '—'}</p>
       <p><strong>Total: {brl(orderTotal(order))}</strong></p>
-      <p className="muted small">A prévia acima é um resumo. O documento impresso sai com logo, endereço, WhatsApp e garantia no formato escolhido.</p>
+      <p className="muted small">A prévia acima é um resumo. O documento impresso sai em folha A4, com logo, endereço, WhatsApp, garantia e assinaturas.</p>
     </div>
   );
 }
