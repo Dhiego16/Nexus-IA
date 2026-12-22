@@ -48,7 +48,9 @@ export default function App() {
   // (StatusLookup) vai direto ao servidor, sem Firestore no cliente.
   // Depois, cada mudança local é empurrada e cada mudança remota chega
   // pelo listener em tempo real.
-  async function startCloud() {
+  const cloudRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  async function startCloud(attempt = 0) {
     cloudRef.current?.stop();
     cloudRef.current = null;
     const handle = await initCloud({
@@ -65,6 +67,16 @@ export default function App() {
       onStatus: (s) => setCloudStatus(s),
     });
     cloudRef.current = handle;
+    if (!handle) {
+      // A nuvem não iniciou neste aparelho (ex.: sessão ainda não pronta,
+      // cache bloqueado): tenta de novo sozinha com espera crescente,
+      // em vez de ficar desligada até recarregar a página. O estado
+      // 'error'/'off' fica visível na tela enquanto isso.
+      const delays = [5000, 15000, 30000, 60000];
+      const wait = delays[Math.min(attempt, delays.length - 1)];
+      if (cloudRetryRef.current) clearTimeout(cloudRetryRef.current);
+      cloudRetryRef.current = setTimeout(() => void startCloud(attempt + 1), wait);
+    }
   }
 
   function update(fn: (d: DB) => void) {
@@ -110,6 +122,7 @@ export default function App() {
       setTab(data.user.role === 'admin' ? 'dashboard' : 'orders');
       setUsername('');
       setPin('');
+      setCloudStatus('connecting');
       void startCloud();
     } catch {
       setLoginError('Não foi possível falar com o servidor. Verifique a internet e tente novamente.');
@@ -119,6 +132,7 @@ export default function App() {
   }
 
   function logout() {
+    if (cloudRetryRef.current) clearTimeout(cloudRetryRef.current);
     cloudRef.current?.stop();
     cloudRef.current = null;
     setCloudStatus('off');
@@ -209,6 +223,16 @@ export default function App() {
         </div>
       </aside>
       <main className="main">
+        {(cloudStatus === 'error' || cloudStatus === 'off') && (
+          <div className="notice" style={{ marginBottom: 12 }}>
+            <strong>Sincronização com problema neste aparelho.</strong> As mudanças ficam salvas aqui e a conexão tenta de novo sozinha — se não voltar em alguns minutos, feche e abra o sistema de novo.
+          </div>
+        )}
+        {cloudStatus === 'offline' && (
+          <div className="notice" style={{ marginBottom: 12 }}>
+            <strong>Sem internet neste aparelho.</strong> Salvando local; quando a conexão voltar, sincroniza sozinho com os outros aparelhos.
+          </div>
+        )}
         {tab === 'dashboard' && <Dashboard db={db} update={update} />}
         {tab === 'orders' && <Orders db={db} update={update} user={user} prefillCustomerId={newOrderCustomerId} onPrefillConsumed={() => setNewOrderCustomerId(null)} />}
         {tab === 'pos' && <Pos db={db} update={update} user={user} />}
