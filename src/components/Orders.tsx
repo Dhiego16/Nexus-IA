@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
@@ -74,7 +74,10 @@ export default function Orders({
   function notify(order: ServiceOrder, status: OrderStatus) {
     const name = customerName(order.customerId);
     const phone = customerPhone(order.customerId);
-    if (!phone) return;
+    // O aviso interno nasce SEMPRE, mesmo sem telefone do cliente: é ele
+    // que sincroniza e dispara o toast no aparelho do atendente/dono.
+    // Sem telefone, só não há WhatsApp para enviar (a aba Avisos mostra
+    // "sem telefone" e esconde o botão de envio).
     const message = buildNotificationMessage(db.settings, order, name, status);
     update((d) => {
       d.notifications.unshift({
@@ -98,6 +101,13 @@ export default function Orders({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillCustomerId]);
+
+  // Detalhe e impressão sempre a partir da OS atual do banco (que recebe
+  // as mudanças dos outros aparelhos em tempo real), nunca da foto tirada
+  // ao clicar na lista. Se a OS sumiu (excluída em outro aparelho), cai
+  // para a última cópia conhecida.
+  const selectedLive = selected ? db.orders.find((o) => o.id === selected.id) || selected : null;
+  const printLive = printOrder ? db.orders.find((o) => o.id === printOrder.id) || printOrder : null;
 
   function saveOrderStatus(order: ServiceOrder, status: OrderStatus) {
     const deliveredAt = status === 'Entregue' ? todayISO() : order.deliveredAt || '';
@@ -162,24 +172,24 @@ export default function Orders({
       </div>
 
       {showForm && <OrderForm db={db} update={update} user={user} initialCustomerId={prefillCustomerId || undefined} onClose={() => setShowForm(false)} onCreated={(o) => { setShowForm(false); notify(o, 'Recebido'); setSelected(o); }} />}
-      {selected && (
+      {selectedLive && (
         <OrderDetail
-          key={selected.id}
+          key={selectedLive.id}
           db={db}
           update={update}
-          order={selected}
+          order={selectedLive}
           user={user}
           onClose={() => setSelected(null)}
           onStatusChange={(o, s) => saveOrderStatus(o, s)}
-          onPrint={() => setPrintOrder(selected)}
+          onPrint={() => setPrintOrder(selectedLive)}
           onChanged={(o) => setSelected(o)}
         />
       )}
-      {printOrder && (
+      {printLive && (
         <>
-          <PrintDoc format={OS_PRINT_FORMAT} settings={db.settings} order={printOrder} customer={db.customers.find((c) => c.id === printOrder.customerId)} technicianName={techName(printOrder.technicianId)} printedBy={user.name} />
-          <PrintPreview title={`Imprimir OS #${printOrder.number}`} format={OS_PRINT_FORMAT} onFormat={() => {}} allowedFormats={[OS_PRINT_FORMAT]} hint="A OS sai sempre em folha A4, com as assinaturas. Escolha a impressora A4 na janela de impressão." onClose={() => setPrintOrder(null)}>
-            <PrintDocPreview order={printOrder} customerName={customerName(printOrder.customerId)} />
+          <PrintDoc format={OS_PRINT_FORMAT} settings={db.settings} order={printLive} customer={db.customers.find((c) => c.id === printLive.customerId)} technicianName={techName(printLive.technicianId)} printedBy={user.name} />
+          <PrintPreview title={`Imprimir OS #${printLive.number}`} format={OS_PRINT_FORMAT} onFormat={() => {}} allowedFormats={[OS_PRINT_FORMAT]} hint="A OS sai sempre em folha A4, com as assinaturas. Escolha a impressora A4 na janela de impressão." onClose={() => setPrintOrder(null)}>
+            <PrintDocPreview order={printLive} customerName={customerName(printLive.customerId)} />
           </PrintPreview>
         </>
       )}
@@ -386,6 +396,26 @@ function OrderDetail({
   // Antes, trocar o status avisava na hora com a OS como estava ao abrir o
   // modal (mão de obra ainda 0) e a mensagem de "Pronto" saía R$ 0,00.
   const [status, setStatus] = useState<OrderStatus>(order.status);
+
+  // A OS pode mudar em outro aparelho com o detalhe aberto aqui: os campos
+  // acompanham a mudança remota, EXCETO os que a pessoa já editou nesta
+  // tela (campo editado = diferente do valor anterior da OS; esse fica
+  // como está para não atropelar a digitação).
+  const prevOrderRef = useRef(order);
+  useEffect(() => {
+    const prev = prevOrderRef.current;
+    prevOrderRef.current = order;
+    if (prev === order) return;
+    if (diagnosis === prev.diagnosis && order.diagnosis !== prev.diagnosis) setDiagnosis(order.diagnosis);
+    if (serviceDone === prev.serviceDone && order.serviceDone !== prev.serviceDone) setServiceDone(order.serviceDone);
+    if (devicePassword === prev.devicePassword && order.devicePassword !== prev.devicePassword) setDevicePassword(order.devicePassword);
+    if (labor === prev.laborCost && order.laborCost !== prev.laborCost) setLabor(order.laborCost);
+    if (discount === prev.discount && order.discount !== prev.discount) setDiscount(order.discount);
+    if (notes === prev.internalNotes && order.internalNotes !== prev.internalNotes) setNotes(order.internalNotes);
+    if (technicianId === (prev.technicianId || '') && order.technicianId !== prev.technicianId) setTechnicianId(order.technicianId || '');
+    if (status === prev.status && order.status !== prev.status) setStatus(order.status);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order]);
 
   // Esc fecha o modal
   useEffect(() => {
