@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { DB } from '../types';
 import { brl, dayISO, dayReportCsv, daysSince, fmtDateTime, monthProfit, orderCommission, saleOrderNumbers, todayISO, topDefects, topProductsByMargin, uid } from '../store';
-import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
+import { PrintDoc, PrintPreview } from './PrintDoc';
+import { SALE_PRINT_FORMATS, type PrintFormat } from '../printFormat';
 
 export default function Dashboard({
   db,
@@ -229,7 +230,7 @@ export default function Dashboard({
       {printSale && (
         <>
           <PrintDoc format={printFormat} settings={db.settings} sale={printSale} orderNumbers={saleOrderNumbers(printSale, db.orders)} />
-          <PrintPreview title={`Reimprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintSale(null)}>
+          <PrintPreview title={`Reimprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} allowedFormats={SALE_PRINT_FORMATS} hint="A venda sai na impressora térmica. Escolha a impressora de cupom na janela de impressão." onClose={() => setPrintSale(null)}>
             <p>Venda #{printSale.number} — Total <strong>{brl(printSale.total)}</strong> ({printSale.paymentMethod})</p>
           </PrintPreview>
         </>
