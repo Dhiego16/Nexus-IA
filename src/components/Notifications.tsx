@@ -162,7 +162,7 @@ export default function Notifications({
           {db.notifications.map((n) => (
             <div key={n.id} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 14, marginBottom: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                <strong>OS #{n.orderNumber} — {n.phone}</strong>
+                <strong>OS #{n.orderNumber} — {n.phone || 'cliente sem telefone (aviso interno)'}</strong>
                 <span className={n.status === 'pendente' ? 'pill amber' : n.status === 'enviado' ? 'pill green' : 'pill gray'}>{n.status}</span>
               </div>
               <p className="small" style={{ margin: '8px 0' }}>{fmtDateTime(n.createdAt)}</p>
@@ -177,7 +177,7 @@ export default function Notifications({
                 ) : (
                   <button className="btn secondary" onClick={() => { setEditingId(n.id); setEditingText(n.message); }}>Editar texto</button>
                 )}
-                <a className="btn" href={whatsappLink(n.phone, editingId === n.id ? editingText : n.message)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+                {n.phone && <a className="btn" href={whatsappLink(n.phone, editingId === n.id ? editingText : n.message)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>}
                 {n.status === 'pendente' && (
                   <>
                     <button className="btn success" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'enviado'; })}>Marcar como enviado</button>
