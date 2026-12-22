@@ -3,7 +3,9 @@ import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
 import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyText } from '../store';
 
-export type PrintFormat = 'thermal-80' | 'thermal-58' | 'a4';
+import { PRINT_FORMAT_LABELS, resolvePrintFormat, type PrintFormat } from '../printFormat';
+
+export type { PrintFormat };
 
 /**
  * O documento impresso vive num portal direto no <body> (#print-root),
@@ -45,6 +47,8 @@ export function PrintDoc({
   /** Quem está imprimindo (rodapé da folha A4, como no modelo da loja). */
   printedBy?: string;
 }) {
+  // OS sempre em A4 (assinaturas); venda sempre na térmica.
+  format = resolvePrintFormat({ order, sale }, format);
   const cls = `print-area ${format === 'a4' ? 'a4' : format}`;
   return createPortal(
     <>
@@ -352,12 +356,17 @@ export function PrintPreview({
   title,
   format,
   onFormat,
+  allowedFormats,
+  hint,
   onClose,
   children,
 }: {
   title: string;
   format: PrintFormat;
   onFormat: (f: PrintFormat) => void;
+  /** Formatos oferecidos: OS só A4; venda só térmica. */
+  allowedFormats: PrintFormat[];
+  hint: string;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -367,17 +376,21 @@ export function PrintPreview({
         <h2>{title}</h2>
         <div className="toolbar">
           <label className="small" htmlFor="print-format"><strong>Formato:</strong></label>
-          <select
-            id="print-format"
-            value={format}
-            onChange={(e) => onFormat(e.target.value as PrintFormat)}
-          >
-            <option value="thermal-80">Térmica 80mm</option>
-            <option value="thermal-58">Térmica 58mm</option>
-            <option value="a4">Folha A4 (com assinaturas)</option>
-          </select>
+          {allowedFormats.length > 1 ? (
+            <select
+              id="print-format"
+              value={format}
+              onChange={(e) => onFormat(e.target.value as PrintFormat)}
+            >
+              {allowedFormats.map((f) => (
+                <option key={f} value={f}>{PRINT_FORMAT_LABELS[f]}</option>
+              ))}
+            </select>
+          ) : (
+            <span className="small">{PRINT_FORMAT_LABELS[allowedFormats[0]]}</span>
+          )}
           <span className="spacer" />
-          <span className="kbd-hint">Dica: a folha A4 já sai em retrato, numa folha só; na térmica, escolha a impressora de cupom.</span>
+          <span className="kbd-hint">{hint}</span>
         </div>
         <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 16, background: 'var(--bg)', maxHeight: 380, overflow: 'auto' }}>
           {children}
