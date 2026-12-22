@@ -3,7 +3,8 @@ import type { DB, Sale, SaleItem, User } from '../types';
 import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup } from '../popupQueue';
-import { PrintDoc, PrintPreview, type PrintFormat } from './PrintDoc';
+import { PrintDoc, PrintPreview } from './PrintDoc';
+import { SALE_PRINT_FORMATS, type PrintFormat } from '../printFormat';
 
 export default function Pos({
   db,
@@ -321,9 +322,9 @@ export default function Pos({
       {printSale && (
         <>
           <PrintDoc format={printFormat} settings={db.settings} sale={printSale} orderNumbers={saleOrderNumbers(printSale, db.orders)} />
-          <PrintPreview title={`Imprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} onClose={() => setPrintSale(null)}>
+          <PrintPreview title={`Imprimir cupom #${printSale.number}`} format={printFormat} onFormat={setPrintFormat} allowedFormats={SALE_PRINT_FORMATS} hint="A venda sai na impressora térmica. Escolha a impressora de cupom na janela de impressão." onClose={() => setPrintSale(null)}>
             <p>Venda #{printSale.number} — Total <strong>{brl(printSale.total)}</strong> ({printSale.paymentMethod})</p>
-            <p className="muted small">O documento impresso sai com logo, endereço, WhatsApp e garantia de {db.settings.warrantyMonths} meses no formato escolhido.</p>
+            <p className="muted small">O documento impresso sai com logo, endereço, WhatsApp e garantia de {db.settings.warrantyMonths} meses no cupom térmico.</p>
           </PrintPreview>
         </>
       )}
