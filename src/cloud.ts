@@ -28,6 +28,7 @@ import {
   deleteDoc,
   doc,
   getDocFromServer,
+  getFirestore,
   getDocsFromServer,
   increment,
   initializeFirestore,
@@ -37,7 +38,9 @@ import {
   runTransaction,
   setDoc,
   updateDoc,
+  type DocumentSnapshot,
   type Firestore,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import type { DB } from './types';
 import {
@@ -190,8 +193,18 @@ export async function initCloud(opts: {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     });
   } catch {
-    opts.onStatus('error');
-    return null;
+    // Cache persistente indisponível neste aparelho (ex.: Safari do
+    // iPhone, modo privado, IndexedDB bloqueado) ou Firestore já
+    // inicializado numa tentativa anterior: NÃO desliga a nuvem por
+    // isso. Cai para a instância padrão (cache em memória) — perde o
+    // cache offline, mas a sincronização em tempo real continua, que é
+    // o que faz a mudança de um aparelho aparecer no outro.
+    try {
+      fs = getFirestore(app);
+    } catch {
+      opts.onStatus('error');
+      return null;
+    }
   }
   opts.onStatus('connecting');
 
@@ -347,45 +360,68 @@ export async function initCloud(opts: {
     opts.onRemote(docsToDb(docs));
   };
   const unsubs: (() => void)[] = [];
+  const listenerTimers: ReturnType<typeof setTimeout>[] = [];
+  // Um listener que cai (erro de permissão/rede) NÃO se recupera sozinho
+  // no Firestore: sem reinscrever, aquele aparelho para de receber
+  // mudanças dos outros até recarregar a página. Aqui cada listener se
+  // reinscreve com espera crescente (5s, 15s, 30s, depois 60s) e o
+  // estado visível vira 'offline' enquanto isso.
+  function subscribe<T>(
+    start: (onNext: (snap: T) => void, onError: () => void) => () => void,
+    onNext: (snap: T) => void,
+  ): void {
+    let attempt = 0;
+    let unsub: (() => void) | null = null;
+    const go = () => {
+      if (stopped) return;
+      unsub = start(
+        (snap) => {
+          attempt = 0;
+          onNext(snap);
+        },
+        () => {
+          setOnline(false);
+          if (stopped) return;
+          const delays = [5000, 15000, 30000, 60000];
+          const wait = delays[Math.min(attempt, delays.length - 1)];
+          attempt += 1;
+          listenerTimers.push(setTimeout(go, wait));
+        },
+      );
+    };
+    go();
+    unsubs.push(() => unsub?.());
+  }
   for (const c of COLLECTIONS) {
     latest[c] = {};
-    unsubs.push(
-      onSnapshot(
-        collection(fs, c),
-        (snap) => {
-          setOnline(!snap.metadata.fromCache);
-          const map: Record<string, Record<string, unknown>> = {};
-          for (const d of snap.docs) map[d.id] = d.data() as Record<string, unknown>;
-          latest[c] = map;
-          rebuild();
-        },
-        () => setOnline(false),
-      ),
+    subscribe<QuerySnapshot>(
+      (onNext, onError) => onSnapshot(collection(fs, c), onNext, onError),
+      (snap) => {
+        setOnline(!snap.metadata.fromCache);
+        const map: Record<string, Record<string, unknown>> = {};
+        for (const d of snap.docs) map[d.id] = d.data() as Record<string, unknown>;
+        latest[c] = map;
+        rebuild();
+      },
     );
   }
-  unsubs.push(
-    onSnapshot(
-      doc(fs, 'meta', META_SETTINGS_ID),
-      (snap) => {
-        latestSettings = snap.exists()
-          ? (snap.data() as Record<string, unknown>)
-          : null;
-        rebuild();
-      },
-      () => {},
-    ),
+  subscribe<DocumentSnapshot>(
+    (onNext, onError) => onSnapshot(doc(fs, 'meta', META_SETTINGS_ID), onNext, onError),
+    (snap) => {
+      latestSettings = snap.exists()
+        ? (snap.data() as Record<string, unknown>)
+        : null;
+      rebuild();
+    },
   );
-  unsubs.push(
-    onSnapshot(
-      doc(fs, 'meta', META_COUNTERS_ID),
-      (snap) => {
-        latestCounters = snap.exists()
-          ? (snap.data() as Record<string, unknown>)
-          : null;
-        rebuild();
-      },
-      () => {},
-    ),
+  subscribe<DocumentSnapshot>(
+    (onNext, onError) => onSnapshot(doc(fs, 'meta', META_COUNTERS_ID), onNext, onError),
+    (snap) => {
+      latestCounters = snap.exists()
+        ? (snap.data() as Record<string, unknown>)
+        : null;
+      rebuild();
+    },
   );
 
   // Primeira sincronização (leitura autoritativa do servidor):
@@ -454,6 +490,7 @@ export async function initCloud(opts: {
     stop() {
       stopped = true;
       if (retryTimer) clearTimeout(retryTimer);
+      for (const t of listenerTimers) clearTimeout(t);
       for (const u of unsubs) u();
       if (activeHandle === handle) activeHandle = null;
     },
