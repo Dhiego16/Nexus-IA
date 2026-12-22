@@ -56,7 +56,7 @@ export function StatusToasts({
             </div>
             <div className="toast-actions">
               <button className="btn" onClick={() => { dismiss(n.id); onOpenNotices(); }}>Ver aviso</button>
-              <a className="btn secondary" href={whatsappLink(n.phone, n.message)} target="_blank" rel="noreferrer">WhatsApp</a>
+              {n.phone && <a className="btn secondary" href={whatsappLink(n.phone, n.message)} target="_blank" rel="noreferrer">WhatsApp</a>}
               <button className="link-btn" onClick={() => dismiss(n.id)}>Dispensar</button>
             </div>
           </div>
