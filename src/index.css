@@ -332,14 +332,35 @@ kbd {
     print-color-adjust: exact;
   }
   .print-area.a4 { font-family: Arial, sans-serif; font-size: 10.5pt; line-height: 1.4; }
-  .print-area.thermal-80 { width: 80mm; font-size: 12px; padding: 0 4px; }
-  .print-area.thermal-58 { width: 58mm; font-size: 11px; padding: 0 2px; }
+  /* Cupom térmico: largura ÚTIL da bobina (80mm imprime ~72mm; 58mm
+     imprime ~48mm), centralizada, com fonte de cupom de verdade.
+     Antes era width:80mm/58mm cravado + Courier 12px e sem @page:
+     a margem padrão do navegador encolhia tudo e saía miúdo
+     (foto do Dhiego em 23/12/2026). */
+  .print-area.thermal-80, .print-area.thermal-58 {
+    font-family: Arial, Helvetica, sans-serif; font-weight: 600;
+    margin: 0 auto; padding: 2mm 0 7mm;
+  }
+  .print-area.thermal-80 { width: 72mm; font-size: 12pt; line-height: 1.35; }
+  .print-area.thermal-58 { width: 48mm; font-size: 10.5pt; line-height: 1.3; }
+  .print-area.thermal-80 .p-logo { max-width: 34mm; max-height: 16mm; }
+  .print-area.thermal-58 .p-logo { max-width: 26mm; max-height: 13mm; }
+  .print-area.thermal-80 .p-shop { font-size: 14pt; font-weight: 800; }
+  .print-area.thermal-58 .p-shop { font-size: 12pt; font-weight: 800; }
+  .print-area.thermal-80 .p-title { font-size: 13pt; font-weight: 800; }
+  .print-area.thermal-58 .p-title { font-size: 11.5pt; font-weight: 800; }
+  .print-area.thermal-80 .p-total { font-size: 15pt; font-weight: 800; }
+  .print-area.thermal-58 .p-total { font-size: 13pt; font-weight: 800; }
+  .print-area.thermal-80 table td:last-child,
+  .print-area.thermal-58 table td:last-child {
+    text-align: right; white-space: nowrap; padding-left: 3mm;
+  }
   .print-area img { max-width: 100%; }
   .print-area .p-center { text-align: center; }
   .print-area .p-row { display: flex; justify-content: space-between; }
-  .print-area hr { border: none; border-top: 1px dashed #000; margin: 8px 0; }
+  .print-area hr { border: none; border-top: 1.5px dashed #000; margin: 2.2mm 0; }
   .print-area table { width: 100%; border-collapse: collapse; }
-  .print-area table td, .print-area table th { padding: 2px 0; text-align: left; font-size: inherit; }
+  .print-area table td, .print-area table th { padding: 1px 0; text-align: left; font-size: inherit; }
   .print-area .sig { margin-top: 40px; display: flex; justify-content: space-between; }
   .print-area .sig div { border-top: 1px solid #000; padding-top: 4px; width: 45%; text-align: center; }
 
