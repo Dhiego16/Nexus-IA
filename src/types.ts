@@ -159,6 +159,11 @@ export interface Notification {
   createdAt: string;
   /** Quem criou o aviso (id/nome do usuário logado). Ausente nos avisos antigos. */
   createdBy?: { id: string; name: string };
+  /** Como o aviso saiu: pelo gateway do PC da loja ou na mão. */
+  sentVia?: 'automatico' | 'manual';
+  sentAt?: string;
+  /** Último erro do envio automático (o aviso segue pendente). */
+  autoError?: string;
 }
 
 export interface Settings {
