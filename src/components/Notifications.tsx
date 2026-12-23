@@ -4,6 +4,10 @@ import { ORDER_STATUSES } from '../types';
 import { fmtDateTime, roleLabel, todayISO, uid, whatsappLink } from '../store';
 import { getIdToken } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
+import {
+  gatewayEnviar, gatewayEstadoEnvio, gatewayStatus,
+  loadWhatsappConfig, saveWhatsappConfig, type WhatsappLocalConfig,
+} from '../whatsappLocal';
 
 /** Chama POST /api/change-pin com o idToken do usuário logado. */
 async function callChangePin(body: Record<string, unknown>): Promise<string | null> {
@@ -48,6 +52,46 @@ export default function Notifications({
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
 
   const pending = db.notifications.filter((n) => n.status === 'pendente');
+  // WhatsApp automático pelo PC da loja: configuração só deste aparelho.
+  const [waCfg, setWaCfg] = useState<WhatsappLocalConfig>(() => loadWhatsappConfig());
+  const [waStatus, setWaStatus] = useState('');
+  const [waTesteNumero, setWaTesteNumero] = useState('');
+
+  function salvarWaCfg(cfg: WhatsappLocalConfig) {
+    setWaCfg(cfg);
+    saveWhatsappConfig(cfg);
+  }
+
+  async function testarWaConexao() {
+    setWaStatus('Testando…');
+    try {
+      const st = await gatewayStatus(waCfg);
+      setWaStatus(st.pareado
+        ? (st.conectado ? `Conectado${st.numero ? ' no número ' + st.numero : ''}. Pronto para enviar.` : 'Pareado, mas reconectando. Aguarde um pouco.')
+        : 'Programa no ar, mas ainda sem pareamento. Abra http://127.0.0.1:3333 no PC da loja e escaneie o QR com o WhatsApp da loja.');
+    } catch {
+      setWaStatus('Não achei o programa neste PC. Confira se ele está aberto (janela preta) e se a chave está certa.');
+    }
+  }
+
+  async function enviarWaTeste() {
+    if (!waTesteNumero.trim()) { void alertPopup('Digite o seu número para receber o teste.'); return; }
+    setWaStatus('Enviando teste…');
+    try {
+      const id = 'teste-' + Date.now();
+      let estado = await gatewayEnviar(waCfg, {
+        id, phone: waTesteNumero,
+        message: 'Teste do WhatsApp automático da Kactu\'s: se chegou, está funcionando.',
+      });
+      for (let i = 0; estado === 'fila' && i < 20; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        estado = (await gatewayEstadoEnvio(waCfg, id)) || 'fila';
+      }
+      setWaStatus(estado === 'enviado' ? 'Teste enviado. Confira no seu WhatsApp.' : 'Teste ficou na fila do PC. Confira o programa e o pareamento.');
+    } catch {
+      setWaStatus('Não consegui falar com o programa neste PC. Confira se ele está aberto e a chave está certa.');
+    }
+  }
   const isAdmin = user.role === 'admin';
 
   function saveSettings() {
@@ -156,16 +200,37 @@ export default function Notifications({
         <div className="panel">
           <h2>Avisos de WhatsApp</h2>
           <div className="notice">
-            O sistema monta o aviso sozinho quando uma OS é aberta ou muda de status. <strong>Não há API oficial do WhatsApp conectada:</strong> o envio é feito com um toque — clique em “Enviar no WhatsApp”, confira a mensagem e toque em enviar no WhatsApp. Depois marque como enviado aqui.
+            O sistema monta o aviso sozinho quando uma OS é aberta ou muda de status. Com o WhatsApp automático ligado neste PC, ele sai sozinho; senão, o envio é com um toque — clique em “Enviar no WhatsApp”, confira a mensagem e toque em enviar no WhatsApp. Depois marque como enviado aqui.
+          </div>
+          <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 14, marginBottom: 12 }}>
+            <strong>WhatsApp automático (programa no PC da loja)</strong>
+            <p className="small" style={{ margin: '8px 0' }}>
+              Com o programinha aberto e pareado neste PC, os avisos pendentes saem sozinhos pelo WhatsApp da loja.
+              Se o PC estiver desligado, o aviso fica pendente e o botão manual continua valendo. A chave fica só neste aparelho.
+            </p>
+            <div className="toolbar" style={{ marginBottom: 8 }}>
+              <input value={waCfg.endereco} onChange={(e) => salvarWaCfg({ ...waCfg, endereco: e.target.value })} style={{ width: 210 }} aria-label="Endereço do programa no PC" />
+              <input value={waCfg.chave} onChange={(e) => salvarWaCfg({ ...waCfg, chave: e.target.value.trim() })} placeholder="Chave do programa (config.json)" style={{ width: 260 }} aria-label="Chave do programa no PC" />
+              <button className="btn secondary" onClick={() => void testarWaConexao()}>Testar conexão</button>
+            </div>
+            <div className="toolbar" style={{ marginBottom: 8 }}>
+              <input value={waTesteNumero} onChange={(e) => setWaTesteNumero(e.target.value)} placeholder="Seu número para o teste" style={{ width: 210 }} aria-label="Número para teste" />
+              <button className="btn secondary" onClick={() => void enviarWaTeste()}>Enviar teste para mim</button>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input type="checkbox" checked={waCfg.ativo} onChange={(e) => salvarWaCfg({ ...waCfg, ativo: e.target.checked })} />
+                Enviar avisos automaticamente neste PC
+              </label>
+            </div>
+            {waStatus && <p className="small" style={{ margin: 0 }}>{waStatus}</p>}
           </div>
           {db.notifications.length === 0 && <p className="muted">Nenhum aviso gerado ainda. Abra uma OS ou mude o status de uma OS existente.</p>}
           {db.notifications.map((n) => (
             <div key={n.id} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 14, marginBottom: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                 <strong>OS #{n.orderNumber} — {n.phone || 'cliente sem telefone (aviso interno)'}</strong>
-                <span className={n.status === 'pendente' ? 'pill amber' : n.status === 'enviado' ? 'pill green' : 'pill gray'}>{n.status}</span>
+                <span className={n.status === 'pendente' ? 'pill amber' : n.status === 'enviado' ? 'pill green' : 'pill gray'}>{n.status}{n.sentVia === 'automatico' ? ' · automático' : ''}</span>
               </div>
-              <p className="small" style={{ margin: '8px 0' }}>{fmtDateTime(n.createdAt)}</p>
+              <p className="small" style={{ margin: '8px 0' }}>{fmtDateTime(n.createdAt)}{n.autoError && n.status === 'pendente' ? ` — ${n.autoError}` : ''}</p>
               {editingId === n.id ? (
                 <textarea rows={3} value={editingText} onChange={(e) => setEditingText(e.target.value)} style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid var(--line)' }} />
               ) : (
@@ -180,7 +245,7 @@ export default function Notifications({
                 {n.phone && <a className="btn" href={whatsappLink(n.phone, editingId === n.id ? editingText : n.message)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>}
                 {n.status === 'pendente' && (
                   <>
-                    <button className="btn success" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'enviado'; })}>Marcar como enviado</button>
+                    <button className="btn success" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) { x.status = 'enviado'; x.sentVia = 'manual'; x.sentAt = new Date().toISOString(); } })}>Marcar como enviado</button>
                     <button className="btn ghost" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'descartado'; })}>Descartar</button>
                   </>
                 )}
