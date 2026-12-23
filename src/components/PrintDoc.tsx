@@ -3,7 +3,7 @@ import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
 import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyText } from '../store';
 
-import { PRINT_FORMAT_LABELS, resolvePrintFormat, type PrintFormat } from '../printFormat';
+import { PRINT_FORMAT_LABELS, PRINT_PAGE_CSS, resolvePrintFormat, type PrintFormat } from '../printFormat';
 
 export type { PrintFormat };
 
@@ -52,25 +52,24 @@ export function PrintDoc({
   const cls = `print-area ${format === 'a4' ? 'a4' : format}`;
   return createPortal(
     <>
-      {/* Sem @page o navegador usa o padrão da impressora — na loja a
-          folha A4 saía em paisagem. A4 é sempre retrato, uma folha só.
-          Na térmica não declaramos página: vale o papel do driver. */}
-      {format === 'a4' && <style>{'@page { size: A4 portrait; margin: 10mm; }'}</style>}
+      {/* @page por formato (ver printFormat.ts): A4 retrato com margem;
+          térmica com margem zero para o navegador não encolher o cupom. */}
+      <style>{PRINT_PAGE_CSS[format]}</style>
       <div className={cls} id="print-area">
         {format === 'a4' && order ? (
           <OsA4 settings={settings} order={order} customer={customer} technicianName={technicianName} printedBy={printedBy} />
         ) : (
           <>
             <div className="p-center">
-              <img src={LOGO_DATA_URI} alt={settings.shopName} style={{ maxHeight: format === 'a4' ? 110 : 90 }} />
-              <div><strong>{settings.shopName}</strong></div>
+              <img className="p-logo" src={LOGO_DATA_URI} alt={settings.shopName} style={format === 'a4' ? { maxHeight: 110 } : undefined} />
+              <div className="p-shop"><strong>{settings.shopName}</strong></div>
               <div>{settings.address}</div>
               <div>WhatsApp: {settings.phone}</div>
             </div>
             <hr />
             {order && (
               <>
-                <div className="p-center"><strong>ORDEM DE SERVIÇO #{order.number}</strong></div>
+                <div className="p-center p-title"><strong>ORDEM DE SERVIÇO #{order.number}</strong></div>
                 <div>Data: {fmtDateTime(order.createdAt)}</div>
                 <div>Cliente: {customer?.name || '—'}</div>
                 <div>Telefone: {customer?.phone || '—'}</div>
@@ -88,7 +87,7 @@ export function PrintDoc({
                       <tr key={i}><td>{p.qty}x {p.name}</td><td style={{ textAlign: 'right' }}>{brl(p.price * p.qty)}</td></tr>
                     ))}
                     {order.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(order.discount)}</td></tr>}
-                    <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(orderTotal(order))}</strong></td></tr>
+                    <tr className="p-total"><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(orderTotal(order))}</strong></td></tr>
                     <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{order.paid ? `Pago (${order.paymentMethod || '—'})` : 'A receber'}</td></tr>
                   </tbody>
                 </table>
@@ -98,7 +97,7 @@ export function PrintDoc({
             )}
             {sale && (
               <>
-                <div className="p-center"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
+                <div className="p-center p-title"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
                 <div>Data: {fmtDateTime(sale.createdAt)}</div>
                 <div>Atendente: {sale.cashier}</div>
                 {orderNumbers && orderNumbers.length > 0 && <div>OS vinculada: {orderNumbers.map((n) => `#${n}`).join(', ')}</div>}
@@ -109,7 +108,7 @@ export function PrintDoc({
                       <tr key={i}><td>{it.qty}x {it.name}</td><td style={{ textAlign: 'right' }}>{brl(it.price * it.qty)}</td></tr>
                     ))}
                     {sale.discount > 0 && <tr><td>Desconto</td><td style={{ textAlign: 'right' }}>- {brl(sale.discount)}</td></tr>}
-                    <tr><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(sale.total)}</strong></td></tr>
+                    <tr className="p-total"><td><strong>Total</strong></td><td style={{ textAlign: 'right' }}><strong>{brl(sale.total)}</strong></td></tr>
                     <tr><td>Pagamento</td><td style={{ textAlign: 'right' }}>{sale.paymentMethod}</td></tr>
                     {sale.change > 0 && <tr><td>Troco</td><td style={{ textAlign: 'right' }}>{brl(sale.change)}</td></tr>}
                   </tbody>
@@ -392,6 +391,12 @@ export function PrintPreview({
           <span className="spacer" />
           <span className="kbd-hint">{hint}</span>
         </div>
+        {format !== 'a4' && (
+          <p className="muted small" style={{ margin: '0 0 10px' }}>
+            Na janela de impressão: papel {format === 'thermal-58' ? '58mm' : '80mm'},
+            margens &quot;Nenhuma&quot; e escala 100%.
+          </p>
+        )}
         <div style={{ border: '1px dashed var(--line)', borderRadius: 8, padding: 16, background: 'var(--bg)', maxHeight: 380, overflow: 'auto' }}>
           {children}
         </div>
