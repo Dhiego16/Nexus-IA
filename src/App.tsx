@@ -14,8 +14,9 @@ import Notifications from './components/Notifications';
 import StatusLookup from './components/StatusLookup';
 import { PopupHost } from './components/Popup';
 import { StatusToasts } from './components/StatusToasts';
+import { initialTabForRole, type AppTab } from './initialTab';
 
-type Tab = 'dashboard' | 'orders' | 'pos' | 'stock' | 'customers' | 'cash' | 'notices';
+type Tab = AppTab;
 
 const TABS: { id: Tab; label: string; roles: string[] }[] = [
   { id: 'dashboard', label: 'Painel do dono', roles: ['admin'] },
@@ -119,7 +120,9 @@ export default function App() {
       }
       await loginWithCustomToken(data.token);
       setUser(data.user);
-      setTab(data.user.role === 'admin' ? 'dashboard' : 'orders');
+      // Tela inicial por função: atendente no PDV, técnico nas OS,
+      // dono no Painel. Só na entrada; depois a navegação é livre.
+      setTab(initialTabForRole(data.user.role));
       setUsername('');
       setPin('');
       setCloudStatus('connecting');
