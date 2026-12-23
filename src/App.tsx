@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DB, User } from './types';
 import { loadDB, roleLabel, saveDB, canSeeProduct } from './store';
 import { applyRemoteDB, deepEqual } from './cloudSync';
@@ -15,6 +15,10 @@ import StatusLookup from './components/StatusLookup';
 import { PopupHost } from './components/Popup';
 import { StatusToasts } from './components/StatusToasts';
 import { initialTabForRole, type AppTab } from './initialTab';
+import {
+  deveEnviarAutomatico, gatewayEnviar, gatewayEstadoEnvio, gatewayStatus,
+  loadWhatsappConfig,
+} from './whatsappLocal';
 
 type Tab = AppTab;
 
@@ -89,6 +93,66 @@ export default function App() {
     saveDB(next);
     cloudRef.current?.pushDiff(prev, next);
   }
+
+  // WhatsApp automático pelo PC da loja: se este aparelho tem o gateway
+  // local configurado e ligado (Avisos → WhatsApp automático), os avisos
+  // pendentes com telefone são enviados sozinhos. O gateway reconhece o
+  // id do aviso, então repetir a tentativa nunca duplica a mensagem.
+  // Sem gateway no ar, o aviso segue pendente e o botão manual é a reserva.
+  const enviandoRef = useRef(false);
+  useEffect(() => {
+    if (!user) return;
+    let vivo = true;
+    async function tentarEnviar() {
+      const cfg = loadWhatsappConfig();
+      if (!cfg.ativo || !cfg.chave || enviandoRef.current) return;
+      const pendentes = dbRef.current.notifications.filter(deveEnviarAutomatico);
+      if (pendentes.length === 0) return;
+      enviandoRef.current = true;
+      try {
+        const st = await gatewayStatus(cfg);
+        if (!st.conectado || !st.pareado) return;
+        for (const aviso of pendentes) {
+          if (!vivo) break;
+          try {
+            let estado = await gatewayEnviar(cfg, aviso);
+            // Espera a fila do PC confirmar (pausa anti-bloqueio inclusa).
+            for (let i = 0; estado === 'fila' && i < 20 && vivo; i++) {
+              await new Promise((r) => setTimeout(r, 3000));
+              estado = (await gatewayEstadoEnvio(cfg, aviso.id)) || 'fila';
+            }
+            if (estado === 'enviado') {
+              update((d) => {
+                const x = d.notifications.find((y) => y.id === aviso.id);
+                if (x && x.status === 'pendente') {
+                  x.status = 'enviado';
+                  x.sentVia = 'automatico';
+                  x.sentAt = new Date().toISOString();
+                  delete x.autoError;
+                }
+              });
+            } else if (estado === 'erro') {
+              update((d) => {
+                const x = d.notifications.find((y) => y.id === aviso.id);
+                if (x) x.autoError = 'O envio automático falhou. Use o botão manual ou confira o programa no PC.';
+              });
+            }
+          } catch {
+            // Gateway fora do ar neste momento: tenta de novo no próximo ciclo.
+            break;
+          }
+        }
+      } catch {
+        // PC/gateway desligado: silêncio, o aviso continua pendente.
+      } finally {
+        enviandoRef.current = false;
+      }
+    }
+    void tentarEnviar();
+    const timer = setInterval(() => void tentarEnviar(), 20000);
+    return () => { vivo = false; clearInterval(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, db.notifications]);
 
   // Login via servidor (POST /api/login): o PIN é verificado contra o
   // hash scrypt no servidor e o cliente entra com o custom token
