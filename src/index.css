@@ -279,42 +279,59 @@ kbd {
 .popup-message { white-space: pre-wrap; margin: 0; font-size: 16px; line-height: 1.5; }
 
 /* ---------- Avisos em tempo real: pilha estilo iPhone ----------
-   Fechada, os avisos ficam um atrás do outro (mesma célula da grade,
-   deslocados e encolhidos por transform inline); o mouse em cima abre
-   a pilha em coluna. Só o aviso da frente recebe clique quando fechada. */
+   Fechada, os cartões de trás sobem 24px/48px, encolhem um pouco e
+   ficam mais claros com a borda mais forte, para a pilha aparecer de
+   verdade atrás do cartão da frente. O mouse em cima abre a pilha em
+   coluna com animação (altura e transform, calculados no componente).
+   Só o aviso da frente recebe clique quando fechada. */
 .toast-stack {
   position: fixed;
   right: 20px;
   bottom: 20px;
   z-index: 40;
   width: min(360px, calc(100vw - 40px));
-  display: grid;
+  transition: height .38s cubic-bezier(.22, 1, .36, 1);
 }
 .toast-stack.expanded {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   max-height: calc(100vh - 40px);
   overflow-y: auto;
-  padding-top: 4px;
+  overflow-x: hidden;
 }
 .toast {
-  grid-area: 1 / 1;
-  position: relative;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-left: 4px solid var(--blue);
   border-radius: var(--radius);
   padding: 14px 38px 14px 16px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .55);
   transform-origin: bottom center;
-  transition: transform .35s ease, opacity .35s ease;
+  transition:
+    transform .38s cubic-bezier(.22, 1, .36, 1),
+    opacity .3s ease,
+    background-color .3s ease,
+    border-color .3s ease;
   animation: toast-in .35s ease;
 }
-.toast-stack.expanded .toast { transform: none; opacity: 1; }
-.toast.leaving { transform: translateX(120%) !important; opacity: 0 !important; }
+/* Cartões de trás: mais claros e com borda/sombra marcadas, para as
+   faixas da pilha se destacarem do fundo escuro e do cartão da frente. */
+.toast[data-depth="1"] {
+  background: #1d2c42;
+  border-color: #41628c;
+  border-left-color: var(--blue);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .5);
+}
+.toast[data-depth="2"] {
+  background: #263954;
+  border-color: #5279a8;
+  border-left-color: var(--blue);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
+}
 @keyframes toast-in {
-  from { transform: translateY(16px) scale(.96); opacity: 0; }
+  from { opacity: 0; }
 }
 .toast-close {
   position: absolute;
@@ -333,7 +350,7 @@ kbd {
 .toast-body { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
 .toast-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) {
-  .toast { transition: none; animation: none; }
+  .toast, .toast-stack { transition: none; animation: none; }
 }
 
 /* ---------- Linha do tempo (consulta) ---------- */
