@@ -104,7 +104,7 @@ export default function Stock({
                 <td><button className="link-btn" onClick={async () => {
                   const inUse = db.orders.some((o) => o.parts.some((x) => x.productId === p.id));
                   if (inUse) { await alertPopup(`Não dá para excluir ${p.name}: ela já foi usada numa OS. Zere o estoque se não quiser mais vender.`); return; }
-                  if (await confirmPopup(`Excluir ${p.name} do estoque?`)) update((d) => { d.products = d.products.filter((x) => x.id !== p.id); });
+                  if (await confirmPopup(`Excluir ${p.name} do estoque?`, 'Excluir produto')) update((d) => { d.products = d.products.filter((x) => x.id !== p.id); });
                 }}>Excluir</button></td>
               </tr>
             ))}
