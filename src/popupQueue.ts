@@ -9,6 +9,7 @@ export interface PopupRequest {
   id: number;
   kind: PopupKind;
   message: string;
+  confirmLabel?: string;
 }
 
 type Listener = () => void;
@@ -48,10 +49,10 @@ export function alertPopup(message: string): Promise<void> {
   });
 }
 
-export function confirmPopup(message: string): Promise<boolean> {
+export function confirmPopup(message: string, confirmLabel = 'Confirmar'): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     const id = nextId++;
-    queue.push({ id, kind: 'confirm', message });
+    queue.push({ id, kind: 'confirm', message, confirmLabel });
     resolvers.set(id, resolve);
     emit();
   });
