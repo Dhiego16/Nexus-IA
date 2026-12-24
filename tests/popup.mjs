@@ -70,4 +70,15 @@ assert.equal(calls, 2);
 q.settlePopup(q.currentPopup().id, true);
 await p5;
 
-console.log('popup: 7 grupos OK');
+// 8. confirmPopup com nome da ação no botão (ex.: "Limpar carrinho")
+const c3 = q.confirmPopup('Limpar o carrinho?', 'Limpar carrinho');
+assert.equal(q.currentPopup().confirmLabel, 'Limpar carrinho');
+q.settlePopup(q.currentPopup().id, false);
+assert.equal(await c3, false);
+// Sem rótulo, o padrão continua "Confirmar"
+const c4 = q.confirmPopup('Continuar?');
+assert.equal(q.currentPopup().confirmLabel, 'Confirmar');
+q.settlePopup(q.currentPopup().id, true);
+assert.equal(await c4, true);
+
+console.log('popup: 8 grupos OK');
