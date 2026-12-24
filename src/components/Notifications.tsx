@@ -135,7 +135,7 @@ export default function Notifications({
       try {
         const parsed = JSON.parse(String(reader.result));
         if (!parsed || !parsed.users || !parsed.settings) throw new Error('formato inválido');
-        if (!(await confirmPopup('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?'))) return;
+        if (!(await confirmPopup('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?', 'Importar backup'))) return;
         update((d) => {
           const keep = d;
           Object.assign(keep, parsed);
@@ -177,7 +177,7 @@ export default function Notifications({
   }
 
   async function deleteUser(u: User) {
-    if (!(await confirmPopup(`Excluir ${u.name}?`))) return;
+    if (!(await confirmPopup(`Excluir ${u.name} da equipe? Essa pessoa perde o acesso ao PDV.`, 'Excluir usuário'))) return;
     update((d) => { d.users = d.users.filter((y) => y.id !== u.id); });
     // Apaga também as credenciais no servidor, senão o login continuaria
     // existindo mesmo sem o usuário na lista.
@@ -246,7 +246,7 @@ export default function Notifications({
                 {n.status === 'pendente' && (
                   <>
                     <button className="btn success" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) { x.status = 'enviado'; x.sentVia = 'manual'; x.sentAt = new Date().toISOString(); } })}>Marcar como enviado</button>
-                    <button className="btn ghost" onClick={() => update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'descartado'; })}>Descartar</button>
+                    <button className="btn ghost" onClick={async () => { if (await confirmPopup(`Descartar o aviso da OS #${n.orderNumber}? Ele sai da lista de pendentes e não será enviado ao cliente.`, 'Descartar aviso')) update((d) => { const x = d.notifications.find((y) => y.id === n.id); if (x) x.status = 'descartado'; }); }}>Descartar</button>
                   </>
                 )}
               </div>
