@@ -33,7 +33,7 @@ export function PopupHost() {
             </button>
           )}
           <button className="btn" autoFocus onClick={() => settlePopup(current.id, true)}>
-            {isConfirm ? 'Confirmar' : 'OK'}
+            {isConfirm ? (current.confirmLabel || 'Confirmar') : 'OK'}
           </button>
         </div>
       </div>
