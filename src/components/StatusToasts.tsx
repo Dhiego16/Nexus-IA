@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DB, Notification, User } from '../types';
 import { whatsappLink } from '../store';
 import { loadSeenIds, pickNewToasts, saveSeenIds } from '../statusToast';
@@ -9,6 +9,12 @@ import { loadSeenIds, pickNewToasts, saveSeenIds } from '../statusToast';
 // Com o mouse em cima (pilha aberta), a contagem pausa.
 const AUTO_DISMISS_MS = 9000;
 const LEAVE_MS = 350;
+// Pilha fechada: cada cartão de trás sobe PEEK px e encolhe um pouco.
+// O deslocamento precisa vencer o encolhimento (origem embaixo), senão
+// a borda de trás some atrás do cartão da frente e ninguém vê a pilha.
+const PEEK_PX = 24;
+const EXPANDED_GAP_PX = 10;
+const MAX_PEEK_DEPTH = 2;
 
 /**
  * Avisos em tempo real de mudança de status de OS, em pilha estilo iPhone:
@@ -30,6 +36,10 @@ export function StatusToasts({
   const [toasts, setToasts] = useState<Notification[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  // Altura real de cada cartão, para a pilha aberta empilhar sem pulo
+  // e a fechada reservar o espaço das bordas que aparecem atrás.
+  const [heights, setHeights] = useState<Record<string, number>>({});
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevRef = useRef<Notification[]>(db.notifications);
   const seenRef = useRef<Set<string>>(loadSeenIds(localStorage));
   // Tempo restante de cada aviso; só o da frente desconta (pilha fechada).
@@ -89,12 +99,43 @@ export function StatusToasts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toasts, expanded, leaving]);
 
+  useLayoutEffect(() => {
+    const next: Record<string, number> = {};
+    let changed = false;
+    toasts.forEach((n) => {
+      const el = cardRefs.current.get(n.id);
+      const h = el ? el.offsetHeight : heights[n.id] ?? 150;
+      next[n.id] = h;
+      if (heights[n.id] !== h) changed = true;
+    });
+    if (changed) setHeights(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toasts, expanded]);
+
   if (toasts.length === 0) return null;
   const hiddenCount = toasts.length - 1;
+  const heightOf = (id: string) => heights[id] ?? 150;
+  // Deslocamento de cada cartão na pilha aberta: soma dos que estão
+  // abaixo dele (o da frente fica colado embaixo).
+  const expandedOffsets: number[] = [];
+  toasts.forEach((n, i) => {
+    expandedOffsets.push(
+      i === 0 ? 0 : expandedOffsets[i - 1] + heightOf(toasts[i - 1].id) + EXPANDED_GAP_PX,
+    );
+  });
+  const expandedHeight =
+    expandedOffsets[expandedOffsets.length - 1] + heightOf(toasts[toasts.length - 1].id);
+  const closedHeight =
+    heightOf(toasts[0].id) + Math.min(hiddenCount, MAX_PEEK_DEPTH) * PEEK_PX;
+  // Todos os cartões com a altura do maior: o da frente tem a linha
+  // "+N avisos atrás" e fica mais alto; sem igualar, o cartão de trás
+  // (mais baixo) some atrás dele e a pilha não aparece.
+  const cardMinHeight = Math.max(...toasts.map((n) => heightOf(n.id)));
 
   return (
     <div
       className={`toast-stack${expanded ? ' expanded' : ''}`}
+      style={{ height: expanded ? expandedHeight : closedHeight }}
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
       onFocus={() => setExpanded(true)}
@@ -105,21 +146,29 @@ export function StatusToasts({
       {toasts.map((n, i) => {
         const order = db.orders.find((o) => o.id === n.orderId);
         const customer = order ? db.customers.find((c) => c.id === order.customerId) : undefined;
-        const depth = Math.min(i, 3);
+        const depth = Math.min(i, MAX_PEEK_DEPTH);
+        const isLeaving = leaving.has(n.id);
+        const baseY = expanded ? -expandedOffsets[i] : -depth * PEEK_PX;
         return (
           <div
             key={n.id}
-            className={`toast${leaving.has(n.id) ? ' leaving' : ''}`}
-            style={
-              expanded
-                ? { zIndex: toasts.length - i }
-                : {
-                    zIndex: toasts.length - i,
-                    transform: `translateY(${-depth * 12}px) scale(${1 - depth * 0.045})`,
-                    opacity: i > 3 ? 0 : 1 - depth * 0.16,
-                    pointerEvents: i === 0 ? 'auto' : 'none',
-                  }
-            }
+            ref={(el) => {
+              if (el) cardRefs.current.set(n.id, el);
+              else cardRefs.current.delete(n.id);
+            }}
+            className={`toast${isLeaving ? ' leaving' : ''}`}
+            data-depth={expanded ? 0 : depth}
+            style={{
+              zIndex: toasts.length - i,
+              minHeight: cardMinHeight,
+              transform: isLeaving
+                ? `translateY(${baseY}px) translateX(120%)`
+                : expanded
+                  ? `translateY(${baseY}px) scale(1)`
+                  : `translateY(${baseY}px) scale(${1 - depth * 0.04})`,
+              opacity: isLeaving ? 0 : expanded ? 1 : i > MAX_PEEK_DEPTH ? 0 : 1 - depth * 0.14,
+              pointerEvents: expanded || i === 0 ? 'auto' : 'none',
+            }}
             aria-hidden={!expanded && i > 0}
           >
             <button
