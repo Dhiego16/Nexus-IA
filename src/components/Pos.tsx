@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
 import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
 import { reserveSaleNumber } from '../cloud';
-import { alertPopup } from '../popupQueue';
+import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
 import { SALE_PRINT_FORMATS, type PrintFormat } from '../printFormat';
 
@@ -305,7 +305,7 @@ export default function Pos({
               )}
               <div className="total-row"><span>Total</span><span>{brl(total)}</span></div>
               <button className="btn success block" style={{ marginTop: 12 }} onClick={finishSale} disabled={finishing}>{finishing ? 'Fechando…' : <>Fechar venda <kbd>Ctrl</kbd>+<kbd>Enter</kbd></>}</button>
-              <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setCart([]); setDiscount(0); }}>Limpar carrinho</button>
+              <button className="btn ghost block" style={{ marginTop: 8 }} onClick={async () => { if (await confirmPopup(`Limpar o carrinho? Os ${cart.length} ${cart.length === 1 ? 'item' : 'itens'} e o desconto serão removidos. A venda ainda não foi fechada.`, 'Limpar carrinho')) { setCart([]); setDiscount(0); } }}>Limpar carrinho</button>
             </>
           )}
         </div>
