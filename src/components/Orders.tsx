@@ -433,7 +433,7 @@ function OrderDetail({
     // sem avisar — pede confirmação e deixa voltar atrás.
     if (status === 'Entregue' && order.status !== 'Entregue') {
       const warn = deliveredUnpaidWarning({ number: order.number, status, paid: order.paid }, orderTotal(live));
-      if (warn && !(await confirmPopup(warn))) return;
+      if (warn && !(await confirmPopup(warn, 'Entregar sem pagamento'))) return;
     }
     // Fase 3 (3d/3f): trava de interface — diagnóstico e senha do aparelho
     // vindos da UI de caixa não são gravados (o campo já vem travado na
@@ -478,9 +478,10 @@ function OrderDetail({
     onChanged(next);
   }
 
-  function removePart(productId: string) {
+  async function removePart(productId: string) {
     const part = order.parts.find((x) => x.productId === productId);
     if (!part) return;
+    if (!(await confirmPopup(`Remover ${part.qty}x ${part.name} desta OS? A peça volta para o estoque e sai do valor da OS.`, 'Remover peça'))) return;
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
       const prod = d.products.find((x) => x.id === productId);
@@ -538,7 +539,7 @@ function OrderDetail({
           <thead><tr><th>Peça</th><th className="num">Qtd.</th><th className="num">Preço</th><th className="num">Subtotal</th><th></th></tr></thead>
           <tbody>
             {live.parts.map((p) => (
-              <tr key={p.productId}><td>{p.name}</td><td className="num">{p.qty}</td><td className="num">{brl(p.price)}</td><td className="num">{brl(p.price * p.qty)}</td><td><button className="link-btn" onClick={() => removePart(p.productId)}>Remover</button></td></tr>
+              <tr key={p.productId}><td>{p.name}</td><td className="num">{p.qty}</td><td className="num">{brl(p.price)}</td><td className="num">{brl(p.price * p.qty)}</td><td><button className="link-btn" onClick={() => void removePart(p.productId)}>Remover</button></td></tr>
             ))}
             {live.parts.length === 0 && <tr><td colSpan={5}><div className="empty">Nenhuma peça lançada.</div></td></tr>}
           </tbody>
