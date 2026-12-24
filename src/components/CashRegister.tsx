@@ -78,7 +78,7 @@ export default function CashRegister({
     if (!openSession) return;
     if (counted === null) { await alertPopup('Conte o dinheiro do caixa e digite o valor contado antes de fechar.'); return; }
     const diff = counted - expected;
-    if (!(await confirmPopup(`Fechar o caixa com ${brl(counted)} contado em dinheiro? Saldo esperado em dinheiro: ${brl(expected)} (diferença: ${brl(diff)}).`))) return;
+    if (!(await confirmPopup(`Fechar o caixa com ${brl(counted)} contado em dinheiro? Saldo esperado em dinheiro: ${brl(expected)} (diferença: ${brl(diff)}).`, 'Fechar caixa'))) return;
     update((d) => {
       const s = d.cashSessions.find((x) => x.id === openSession.id);
       if (s) { s.closedAt = new Date().toISOString(); s.closingBalance = counted; s.closedBy = user.name; }
