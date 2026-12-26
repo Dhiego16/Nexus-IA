@@ -122,4 +122,17 @@ t('o padrão da OS nova continua sendo o dia atual, só data', () => {
   assert.equal(d.length, 10);
 });
 
+// ---- Datas impressas com ano (OS A4/cupom) ----
+
+t('data/hora impressa sai dd/mm/aaaa, hh:mm', () => {
+  const iso = new Date(2026, 11, 25, 23, 41).toISOString();
+  assert.match(store.fmtDateTimeFull(iso), /^\d{2}\/\d{2}\/2026, \d{2}:\d{2}$/);
+});
+
+t('previsão impressa sai com ano; tela continua compacta', () => {
+  assert.equal(store.fmtExpectedDateFull('2026-12-28T15:40'), '28/12/2026 às 15:40');
+  assert.equal(store.fmtExpectedDateFull('2026-12-28'), '28/12/2026');
+  assert.equal(store.fmtExpectedDate('2026-12-28T15:40'), '28/12 às 15:40');
+});
+
 console.log(`OK — ${n} grupos de asserções passaram.`);
