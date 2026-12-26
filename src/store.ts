@@ -251,6 +251,14 @@ export function fmtDateTime(iso: string): string {
   return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Data/hora completa para impressão (dd/mm/aaaa, hh:mm). */
+export function fmtDateTimeFull(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+}
+
 /**
  * Previsão de entrega da OS (data + hora, 09/12):
  * - valores novos "YYYY-MM-DDTHH:mm" (o que o input datetime-local devolve,
@@ -264,6 +272,14 @@ export function fmtExpectedDate(iso: string): string {
   if (!iso) return '—';
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
   if (m) return `${m[3]}/${m[2]} às ${m[4]}:${m[5]}`;
+  return fmtDate(iso);
+}
+
+/** Previsão completa para impressão, sempre com ano. */
+export function fmtExpectedDateFull(iso: string): string {
+  if (!iso) return '—';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]} às ${m[4]}:${m[5]}`;
   return fmtDate(iso);
 }
 
