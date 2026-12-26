@@ -531,12 +531,91 @@ export function daysSince(iso: string): number {
 
 /** Data final da garantia: meses a somar a partir da entrega (ISO).
  * Aceita deliveredAt antigo só-data ("2026-12-09") e o formato novo;
- * a data de saída é o dia local de Brasília (ver dateInSaoPaulo). */
+ * a data de saída é o dia local de Brasília (ver dateInSaoPaulo).
+ * Fim de mês não estoura para o mês seguinte: entrega em 31/01 + 3 meses
+ * vence em 30/04 (não 01/05), e 30/11 + 3 meses vence no último dia de
+ * fevereiro (28 ou 29, conforme o ano). */
 export function warrantyEndDate(startISO: string, months: number): string {
   if (!startISO) return '';
-  const d = new Date(startISO.length === 10 ? startISO + 'T12:00:00' : startISO);
-  d.setMonth(d.getMonth() + Math.max(0, months));
-  return dateInSaoPaulo(d);
+  const day = dayISO(startISO);
+  const m = day.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const year = Number(m[1]);
+  const month = Number(m[2]) - 1;
+  const date = Number(m[3]);
+  const target = month + Math.max(0, Math.floor(months) || 0);
+  const targetYear = year + Math.floor(target / 12);
+  const targetMonth = ((target % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${targetYear}-${p(targetMonth + 1)}-${p(Math.min(date, lastDay))}`;
+}
+
+export type WarrantyState = 'valida' | 'vencida' | 'sem-data';
+
+export interface WarrantyStatus {
+  /** Data final da garantia (ISO) ou '' sem data de entrega. */
+  endDate: string;
+  state: WarrantyState;
+  /** Dias que faltam para vencer (0 no último dia); null sem data. */
+  daysRemaining: number | null;
+}
+
+/** Situação da garantia de uma OS entregue em `deliveredAt`.
+ * Sem data de entrega registrada não estima prazo: state 'sem-data'. */
+export function warrantyStatus(deliveredAt: string, months: number, today: string = todayISO()): WarrantyStatus {
+  const endDate = warrantyEndDate(deliveredAt, months);
+  if (!endDate) return { endDate: '', state: 'sem-data', daysRemaining: null };
+  const end = new Date(endDate + 'T12:00:00').getTime();
+  const now = new Date(today.slice(0, 10) + 'T12:00:00').getTime();
+  const daysRemaining = Math.round((end - now) / 86400000);
+  return { endDate, state: daysRemaining >= 0 ? 'valida' : 'vencida', daysRemaining };
+}
+
+export interface WarrantySearchResult<O> {
+  order: O;
+  customerName: string;
+  customerPhone: string;
+  status: WarrantyStatus;
+}
+
+/** Busca de garantia do balcão: aceita o telefone do cliente (com ou sem
+ * formatação, com ou sem DDD — confere pelos últimos 8 dígitos, como a
+ * consulta pública) ou o número da OS (com ou sem "#"). Lista TODAS as OS
+ * do telefone, da entrega mais recente para a mais antiga. Consulta só
+ * interna: lê as OS já carregadas no PDV, nada sai da loja. */
+export function searchWarranty<
+  O extends { number: number; customerId: string; deliveredAt: string },
+>(
+  orders: O[],
+  customers: { id: string; name: string; phone: string }[],
+  query: string,
+  warrantyMonths: number,
+  today: string = todayISO(),
+): WarrantySearchResult<O>[] {
+  const q = (query || '').trim();
+  const digits = q.replace(/\D/g, '');
+  if (!digits) return [];
+  const byId = new Map(customers.map((c) => [c.id, c]));
+  // Número da OS: só dígitos (com "#" opcional) e curto — telefone tem 8+.
+  const osNumber = /^#?\d{1,7}$/.test(q) ? Number(digits) : null;
+  return orders
+    .filter((o) => {
+      if (osNumber !== null && o.number === osNumber) return true;
+      if (digits.length < 8) return false;
+      const customer = byId.get(o.customerId);
+      return !!customer && phoneMatches(customer.phone, digits);
+    })
+    .sort((a, b) => (b.deliveredAt || '').localeCompare(a.deliveredAt || '') || b.number - a.number)
+    .map((order) => {
+      const customer = byId.get(order.customerId);
+      return {
+        order,
+        customerName: customer?.name || '—',
+        customerPhone: customer?.phone || '',
+        status: warrantyStatus(order.deliveredAt, warrantyMonths, today),
+      };
+    });
 }
 
 /** Lucro do mês: vendas + suprimento − despesa − sangria.
