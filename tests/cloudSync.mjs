@@ -401,4 +401,45 @@ t('diffIsEmpty: falso com só patch ou só delta', () => {
   assert.equal(cloud.diffIsEmpty(cloud.diffDB(a, structuredClone(a))), true);
 });
 
+// 21. Limpeza total: geração nova manda inteira (contadores zerados, sem
+// máximo ressuscitar a numeração antiga); snapshot antigo é ignorado.
+t('limpeza: geração nova zera contadores; geração antiga não volta', () => {
+  const local = seedDB();
+  local.nextOrderNumber = 1009;
+  local.nextSaleNumber = 5006;
+  local.customers = [{ id: 'c1', name: 'Teste', phone: '62990000000', createdAt: '2026-12-23' }];
+  const remote = cloud.clearedDB(local, 1);
+  const merged = cloud.applyRemoteDB(local, remote);
+  assert.equal(merged.dataEpoch, 1);
+  assert.equal(merged.nextOrderNumber, 1001);
+  assert.equal(merged.nextSaleNumber, 5001);
+  assert.equal(merged.customers.length, 0);
+  assert.equal(merged.users.length, local.users.length);
+  assert.deepEqual(merged.settings, local.settings);
+  // Snapshot atrasado da geração antiga não desfaz a limpeza.
+  const stale = cloud.applyRemoteDB(merged, local);
+  assert.equal(stale.dataEpoch, 1);
+  assert.equal(stale.nextOrderNumber, 1001);
+  assert.equal(stale.customers.length, 0);
+});
+
+// 22. Diff carrega a geração; doc de dado sobe com dataEpoch e volta sem ele.
+t('limpeza: diff e documentos carregam a geração dos dados', () => {
+  const a = seedDB();
+  a.dataEpoch = 2;
+  const b = structuredClone(a);
+  b.customers.push({ id: 'c9', name: 'Nova', phone: '62990000001', createdAt: '2026-12-26' });
+  const d = cloud.diffDB(a, b);
+  assert.equal(d.dataEpoch, 2);
+  assert.equal(d.upserts[0].data.dataEpoch, 2);
+  const docs = cloud.dbToDocs(b);
+  assert.equal(docs.counters.dataEpoch, 2);
+  const back = cloud.docsToDb(docs);
+  assert.equal(back.dataEpoch, 2);
+  assert.equal('dataEpoch' in back.customers[0], false);
+  // Fila antiga sem geração parseia como geração 0 (descartável).
+  const old = cloud.parseOutbox(JSON.stringify({ v: 1, diffs: [{ upserts: [], deletes: [] }] }));
+  assert.equal(old[0].dataEpoch, 0);
+});
+
 console.log(`OK — ${n} grupos de asserções passaram.`);
