@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DB } from '../types';
-import { brl, fmtDate, orderTotal, uid, whatsappLink } from '../store';
+import { brl, fmtDate, formatCpfCnpj, isValidCpfCnpj, orderTotal, uid, whatsappLink } from '../store';
 
 export default function Customers({
   db,
@@ -16,11 +16,14 @@ export default function Customers({
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [error, setError] = useState('');
+  const [editCpf, setEditCpf] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState('');
 
   const filtered = db.customers.filter((c) => {
     const q = search.toLowerCase();
-    return !q || c.name.toLowerCase().includes(q) || c.phone.includes(q);
+    return !q || c.name.toLowerCase().includes(q) || c.phone.includes(q) || (c.cpf || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '\0');
   });
 
   const selected = db.customers.find((c) => c.id === selectedId);
@@ -29,8 +32,9 @@ export default function Customers({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !phone.trim()) return;
-    update((d) => { d.customers.push({ id: uid(), name: name.trim(), phone: phone.trim(), createdAt: new Date().toISOString() }); });
-    setShowForm(false); setName(''); setPhone('');
+    if (!isValidCpfCnpj(cpf)) { setError('CPF/CNPJ inválido. Confira os números ou deixe em branco.'); return; }
+    update((d) => { d.customers.push({ id: uid(), name: name.trim(), phone: phone.trim(), cpf: formatCpfCnpj(cpf), createdAt: new Date().toISOString() }); });
+    setShowForm(false); setName(''); setPhone(''); setCpf(''); setError('');
   }
 
   return (
@@ -38,7 +42,7 @@ export default function Customers({
       <h1>Clientes</h1>
       <p className="subtitle">Cadastro com histórico de ordens de serviço e WhatsApp.</p>
       <div className="toolbar">
-        <input type="search" placeholder="Buscar por nome ou telefone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input type="search" placeholder="Buscar por nome, telefone ou CPF…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <span className="spacer" />
         <button className="btn" onClick={() => setShowForm(true)}>+ Novo cliente</button>
       </div>
@@ -65,7 +69,27 @@ export default function Customers({
           {selected ? (
             <>
               <h2>{selected.name}</h2>
-              <p className="muted">{selected.phone} • Cliente desde {fmtDate(selected.createdAt)}</p>
+              <p className="muted">{selected.phone}{selected.cpf ? ` • CPF/CNPJ ${selected.cpf}` : ''} • Cliente desde {fmtDate(selected.createdAt)}</p>
+              <div className="toolbar" style={{ marginBottom: 12 }}>
+                <input
+                  placeholder="CPF/CNPJ (opcional — sai na OS impressa)"
+                  value={editCpf ?? selected.cpf ?? ''}
+                  onChange={(e) => setEditCpf(e.target.value)}
+                  inputMode="numeric"
+                  style={{ flex: 1 }}
+                />
+                <button
+                  className="btn secondary"
+                  onClick={() => {
+                    const v = editCpf ?? selected.cpf ?? '';
+                    if (!isValidCpfCnpj(v)) { setError('CPF/CNPJ inválido. Confira os números ou deixe em branco.'); return; }
+                    setError('');
+                    update((d) => { const c = d.customers.find((x) => x.id === selected.id); if (c) c.cpf = formatCpfCnpj(v); });
+                    setEditCpf(null);
+                  }}
+                >Salvar CPF</button>
+              </div>
+              {error && <p className="error">{error}</p>}
               <div className="toolbar" style={{ marginBottom: 12 }}>
                 <button className="btn" onClick={() => onNewOrder?.(selected.id)}>+ Nova OS para este cliente</button>
                 <a className="btn secondary" href={whatsappLink(selected.phone, `Olá ${selected.name}! Aqui é da ${db.settings.shopName}.`)} target="_blank" rel="noreferrer">WhatsApp</a>
@@ -93,6 +117,8 @@ export default function Customers({
             <form onSubmit={submit}>
               <div className="field"><label>Nome</label><input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></div>
               <div className="field"><label>Telefone / WhatsApp</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(62) 99999-9999" /></div>
+              <div className="field"><label>CPF/CNPJ (opcional)</label><input value={cpf} onChange={(e) => setCpf(e.target.value)} placeholder="Sai impresso na OS em folha A4" inputMode="numeric" /></div>
+              {error && <p className="error">{error}</p>}
               <div className="actions">
                 <button type="button" className="btn ghost" onClick={() => setShowForm(false)}>Cancelar</button>
                 <button type="submit" className="btn">Salvar cliente</button>
