@@ -249,7 +249,7 @@ await t('bloqueio: 5 erros travam por 15 min; depois do prazo o login volta', as
 // ---------- 8. /api/status: só campos seguros ----------
 const statusSeed = {
   users: {},
-  customers: { 'c-1': { name: 'Maria', phone: '(62) 99999-1111' } },
+  customers: { 'c-1': { name: 'Maria', phone: '(62) 99999-1111', cpf: '529.982.247-25' } },
   orders: {
     'o-1': {
       number: 1001, customerId: 'c-1', deviceBrand: 'Samsung', deviceModel: 'A14',
@@ -277,7 +277,8 @@ await t('/api/status: devolve só campos seguros, com total e garantia', async (
   eq(r.body.warrantyMonths, 3);
   eq(r.body.warrantyValidUntil, '2027-03-08');
   eq(r.body.shopPhone, '(62) 99128-2841');
-  for (const forbidden of ['imei', 'devicePassword', 'internalNotes', 'defect', 'customerId']) {
+  assert.ok(!JSON.stringify(r.body).includes('529.982.247-25'), 'CPF vazou na consulta pública');
+  for (const forbidden of ['imei', 'devicePassword', 'internalNotes', 'defect', 'customerId', 'cpf', 'name', 'phone']) {
     assert.ok(!(forbidden in r.body), `campo proibido vazou: ${forbidden}`);
   }
 });
