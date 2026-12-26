@@ -39,6 +39,15 @@ garantia padrão de 3 meses).
   da loja) das OS pagas e entregues no mês, por técnico, no painel do dono.
 - **Backup:** exportar e importar todos os dados em JSON (Avisos → Dados da loja).
   Recomendado com frequência, como cópia de segurança além da nuvem.
+- **Apagar dados da loja (só Dono):** Avisos → Dados da loja → “Apagar todos
+  os dados e zerar a numeração” apaga clientes, produtos, OS, vendas,
+  despesas, caixa e avisos na nuvem e nos aparelhos, recomeça a numeração
+  (OS #1001, venda #5001) e preserva equipe, senhas e configurações. O
+  servidor (`POST /api/reset-data`, só admin) incrementa a geração dos
+  dados (`dataEpoch`): aparelho com fila antiga descarta a fila e backup
+  de antes da limpeza não importa, para nada apagado ressuscitar. Antes
+  de usar, publique o `firestore.rules` atualizado no console do Firebase
+  (Firestore → Regras) e feche/reabra o PDV nos outros aparelhos.
 - **Estoque:** peças e acessórios com custo, preço, entrada/saída manual e alerta de
   estoque baixo. Não dá para excluir um produto já usado numa OS.
 - **Caixa do dia:** fechar o caixa exige digitar o valor contado — fechar sem contar não passa em silêncio. Não dá para excluir um produto já usado numa OS.
