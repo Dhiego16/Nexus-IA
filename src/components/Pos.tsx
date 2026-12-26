@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
 import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid, orderChargeItems } from '../store';
-import { reserveSaleNumber } from '../cloud';
+import { reserveSaleNumber, DataEpochChangedError } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
 import { SALE_PRINT_FORMATS, type PrintFormat } from '../printFormat';
@@ -160,8 +160,16 @@ export default function Pos({
     setFinishing(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
     // nunca criarem duas vendas com o mesmo número. Sem nuvem (offline),
-    // usa o contador local como antes.
-    const reserved = await reserveSaleNumber(db.nextSaleNumber);
+    // usa o contador local como antes. Geração nova na nuvem (limpeza em
+    // outro aparelho) aborta a venda pelo mesmo motivo da OS.
+    let reserved: number | null;
+    try {
+      reserved = await reserveSaleNumber(db.nextSaleNumber, db.dataEpoch ?? 0);
+    } catch (e) {
+      setFinishing(false);
+      void alertPopup(e instanceof DataEpochChangedError ? e.message : 'Não foi possível reservar o número da venda. Tente de novo.');
+      return;
+    }
     const number = reserved ?? db.nextSaleNumber;
     // TODAS as OS do carrinho, pelo id guardado no item (Fase 2, item 2b)
     // — antes só a primeira era achada pelo nome "OS #N" e as outras
