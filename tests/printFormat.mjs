@@ -41,3 +41,10 @@ assert.match(css, /\.print-area\.thermal-80 \.p-total \{ font-size: 15pt;/);
 const printDoc = readFileSync('src/components/PrintDoc.tsx', 'utf8');
 assert.match(printDoc, /PRINT_PAGE_CSS\[format\]/);
 console.log('printFormat cupom térmico: ok');
+
+// OS A4 carregada (muitos itens/cláusulas do termo) compacta para caber
+// em 1 folha, sem encolher a OS comum.
+assert.match(printDoc, /os-compact/);
+assert.match(css, /\.os-form\.os-compact \{ font-size: 9pt; line-height: 1\.22; \}/);
+assert.match(css, /\.os-form\.os-compact \.os-sig \{ margin-top: 22px; \}/);
+console.log('printFormat OS A4 compacta: ok');
