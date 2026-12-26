@@ -19,6 +19,12 @@
 //   loja" só deixa o admin salvar — ver Notifications.tsx).
 // - meta/counters: leitura/escrita autenticado (a reserva de número de
 //   OS/venda precisa escrever).
+// - Geração dos dados (limpeza total do Dono, POST /api/reset-data):
+//   meta/counters.dataEpoch incrementa a cada limpeza. Escrita em
+//   coleção de dados só vale com dataEpoch igual à geração atual —
+//   aparelho com fila offline antiga não ressuscita registro apagado.
+//   Documento legado sem dataEpoch só escreve enquanto a geração é 0
+//   (antes da primeira limpeza); depois dela, só dado da geração nova.
 rules_version = '2';
 
 service cloud.firestore {
@@ -34,6 +40,17 @@ service cloud.firestore {
     }
     function isStaff() {
       return isAuthed() && role() in ['admin', 'caixa', 'tecnico'];
+    }
+    function currentEpoch() {
+      let counters = get(/databases/$(database)/documents/meta/counters);
+      return counters.exists && 'dataEpoch' in counters.data
+        ? counters.data.dataEpoch
+        : 0;
+    }
+    function epochOk() {
+      return ('dataEpoch' in request.resource.data
+        && request.resource.data.dataEpoch == currentEpoch())
+        || (!('dataEpoch' in request.resource.data) && currentEpoch() == 0);
     }
 
     match /users/{id} {
@@ -51,25 +68,32 @@ service cloud.firestore {
     }
 
     match /customers/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /products/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /orders/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /sales/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /expenses/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /cashSessions/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
     match /notifications/{id} {
-      allow read, write: if isStaff();
+      allow read, delete: if isStaff();
+      allow create, update: if isStaff() && epochOk();
     }
 
     match /meta/settings {
@@ -77,7 +101,31 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
     match /meta/counters {
-      allow read, write: if isAuthed();
+      allow read: if isAuthed();
+      allow create: if isAuthed()
+        && (!('dataEpoch' in request.resource.data) || request.resource.data.dataEpoch == 0);
+      // Reserva de número: UM contador só pode subir (aparelho que criou
+      // OS offline precisa alcançar a nuvem), o outro fica igual e a
+      // geração não muda. Zerar/restaurar numeração antiga pelo cliente
+      // é negado; a limpeza total escreve via Admin SDK
+      // (api/reset-data), que não passa pelas regras. Sem dataEpoch no
+      // doc (antes da primeira limpeza), só época 0 ou ausente entra.
+      allow update: if isAuthed()
+        && (
+          ('dataEpoch' in resource.data
+            && 'dataEpoch' in request.resource.data
+            && request.resource.data.dataEpoch == resource.data.dataEpoch)
+          || (!('dataEpoch' in resource.data)
+            && (!('dataEpoch' in request.resource.data)
+              || request.resource.data.dataEpoch == 0))
+        )
+        && (
+          (request.resource.data.nextOrderNumber > resource.data.nextOrderNumber
+            && request.resource.data.nextSaleNumber == resource.data.nextSaleNumber)
+          || (request.resource.data.nextSaleNumber > resource.data.nextSaleNumber
+            && request.resource.data.nextOrderNumber == resource.data.nextOrderNumber)
+        );
+      allow delete: if false;
     }
   }
 }
