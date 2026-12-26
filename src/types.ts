@@ -56,6 +56,9 @@ export interface ServiceOrder {
    * "YYYY-MM-DDTHH:mm" (data + hora local, sem fuso — ver fmtExpectedDate,
    * quickExpectedDate e normalizeExpectedDate em store.ts). */
   expectedDate: string;
+  /** LEGADO: mão de obra separada, extinta em 25/12/2026 (o preço da
+   * peça/serviço já inclui). OS novas nascem com 0; valor positivo de OS
+   * antiga continua somando no total para não mudar o valor histórico. */
   laborCost: number;
   discount: number;
   parts: OrderPart[];
@@ -71,6 +74,9 @@ export interface Customer {
   id: string;
   name: string;
   phone: string;
+  /** CPF/CNPJ opcional, formatado. '' ou ausente em cliente antigo.
+   * Sai só na OS A4 impressa; nunca na consulta pública/WhatsApp. */
+  cpf?: string;
   createdAt: string;
 }
 
