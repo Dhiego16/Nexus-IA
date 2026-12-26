@@ -487,6 +487,31 @@ kbd {
     display: flex; justify-content: space-between;
     font-size: 8.5pt; color: #333; margin-top: 6px;
   }
+  /* OS carregada: compacta fonte/espaçamentos para caber em 1 folha A4
+     com todas as cláusulas do termo e as assinaturas (25/12/2026). */
+  .print-area .os-form.os-compact { font-size: 9pt; line-height: 1.22; }
+  .print-area .os-form.os-compact .os-head { padding: 6px 10px; gap: 10px; }
+  .print-area .os-form.os-compact .os-head img { max-height: 46px; }
+  .print-area .os-form.os-compact .os-shop { font-size: 12pt; }
+  .print-area .os-form.os-compact .os-number { padding: 4px 10px; }
+  .print-area .os-form.os-compact .os-number-value { font-size: 15pt; }
+  .print-area .os-form.os-compact .os-box { padding: 4px 10px 5px; }
+  .print-area .os-form.os-compact .os-label { font-size: 7.5pt; }
+  .print-area .os-form.os-compact .os-client-name { font-size: 11.5pt; }
+  .print-area .os-form.os-compact .os-grid { gap: 16px; margin-top: 2px; }
+  .print-area .os-form.os-compact .os-value,
+  .print-area .os-form.os-compact .os-text { min-height: 1.22em; }
+  .print-area .os-form.os-compact .os-items { margin-top: 4px; }
+  .print-area .os-form.os-compact .os-items th,
+  .print-area .os-form.os-compact .os-items td { padding: 2px 6px; }
+  .print-area .os-form.os-compact .os-items th { font-size: 8pt; }
+  .print-area .os-form.os-compact .os-totals { margin-top: 4px; }
+  .print-area .os-form.os-compact .os-totals .p-row { padding: 1px 0; }
+  .print-area .os-form.os-compact .os-totals .os-grand {
+    margin-top: 2px; padding-top: 3px; font-size: 11.5pt;
+  }
+  .print-area .os-form.os-compact .os-sig { margin-top: 22px; }
+  .print-area .os-foot.os-compact { margin-top: 4px; }
 }
 
 /* ---------- Responsivo (celular) ---------- */
