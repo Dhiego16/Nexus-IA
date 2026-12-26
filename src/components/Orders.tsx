@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
 import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDate, fmtDateTime, fmtExpectedDate, formatCpfCnpj, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, searchWarranty, toDatetimeLocalValue, todayISO, uid, validateOrderForm, warrantyText, whatsappLink } from '../store';
-import { reserveOrderNumber } from '../cloud';
+import { reserveOrderNumber, DataEpochChangedError } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
 import { OS_PRINT_FORMAT } from '../printFormat';
@@ -336,8 +336,17 @@ function OrderForm({
     setSaving(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
     // nunca criarem duas OS com o mesmo número. Sem nuvem (offline), usa
-    // o contador local como antes.
-    const reserved = await reserveOrderNumber(db.nextOrderNumber);
+    // o contador local como antes. Se a loja foi limpa em outro aparelho
+    // (geração nova), aborta: criar com o contador antigo ressuscitaria
+    // dado apagado e reusaria número.
+    let reserved: number | null;
+    try {
+      reserved = await reserveOrderNumber(db.nextOrderNumber, db.dataEpoch ?? 0);
+    } catch (e) {
+      setSaving(false);
+      setError(e instanceof DataEpochChangedError ? e.message : 'Não foi possível reservar o número da OS. Tente de novo.');
+      return;
+    }
     const number = reserved ?? db.nextOrderNumber;
     const order: ServiceOrder = {
       id: uid(),
