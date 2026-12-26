@@ -196,4 +196,9 @@ export interface DB {
   settings: Settings;
   nextOrderNumber: number;
   nextSaleNumber: number;
+  /** Geração dos dados da loja. A limpeza total do Dono incrementa este
+   * número na nuvem (meta/counters): aparelho com geração antiga descarta
+   * a fila offline e aceita os contadores zerados, sem ressuscitar
+   * registros apagados. Ausente em backup/local antigos = 0. */
+  dataEpoch: number;
 }
