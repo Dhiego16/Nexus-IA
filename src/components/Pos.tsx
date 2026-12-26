@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, Sale, SaleItem, User } from '../types';
-import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid } from '../store';
+import { brl, canSeeProduct, cartStockProblem, collectSaleOrderIds, findProductByBarcode, fmtDateTime, orderTotal, saleOrderNumbers, todayISO, uid, orderChargeItems } from '../store';
 import { reserveSaleNumber } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
@@ -137,10 +137,9 @@ export default function Pos({
     // baixar o estoque uma segunda vez. Todos os itens da OS carregam o
     // id dela (SaleItem.orderId), para o fechamento marcar TODAS as OS do
     // carrinho como pagas/entregues (Fase 2, item 2b).
-    const items: SaleItem[] = [
-      { productId: null, name: `OS #${o.number} — ${o.deviceBrand} ${o.deviceModel} (mão de obra)`, price: o.laborCost, qty: 1, orderId: o.id },
-      ...o.parts.map((p) => ({ productId: null, name: `${p.name} (peça da OS #${o.number})`, price: p.price, qty: p.qty, orderId: o.id })),
-    ];
+    // Peças/serviços da OS (valor já com mão de obra) e, em OS antiga, o
+    // valor de serviço já lançado — ver orderChargeItems em store.ts.
+    const items: SaleItem[] = orderChargeItems(o);
     // Acrescenta ao carrinho em vez de substituir: o que já estava lá não se perde.
     setCart((c) => [...c, ...items]);
     setDiscount((d) => d + o.discount);
