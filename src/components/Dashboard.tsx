@@ -49,7 +49,8 @@ export default function Dashboard({
   const readyOrders = db.orders.filter((o) => o.status === 'Pronto').length;
   const lowStock = db.products.filter((p) => p.stock <= p.minStock);
 
-  // Comissão do mês: % da mão de obra das OS pagas e entregues, por técnico
+  // Comissão do mês: % do valor de serviço já lançado nas OS pagas e
+  // entregues (legado; OS novas não têm valor separado — ver store.ts)
   const commissionByTech = useMemo(() => {
     const map = new Map<string, { name: string; orders: number; labor: number; commission: number }>();
     for (const o of db.orders) {
@@ -162,12 +163,12 @@ export default function Dashboard({
       </div>
 
       <div className="panel">
-        <h2>Comissão dos técnicos — mês ({db.settings.commissionPercent}% da mão de obra das OS pagas e entregues)</h2>
+        <h2>Comissão dos técnicos — mês ({db.settings.commissionPercent}% do serviço já lançado nas OS pagas e entregues)</h2>
         {commissionByTech.length === 0 && <p className="muted">Nenhuma OS paga e entregue neste mês ainda. Atribua o técnico na OS para a comissão aparecer aqui.</p>}
         {commissionByTech.map((c) => (
-          <div key={c.name} className="cart-line"><span>{c.name} • {c.orders} OS • mão de obra {brl(c.labor)}</span><strong>{brl(c.commission)}</strong></div>
+          <div key={c.name} className="cart-line"><span>{c.name} • {c.orders} OS • serviço já lançado {brl(c.labor)}</span><strong>{brl(c.commission)}</strong></div>
         ))}
-        <p className="muted small">O percentual é editável em Avisos → Dados da loja.</p>
+        <p className="muted small">O percentual é editável em Avisos → Dados da loja. OS novas não têm valor de mão de obra separado (já vem no preço da peça/serviço), então não geram comissão por esta regra.</p>
       </div>
 
       <div className="grid-2">
@@ -177,7 +178,7 @@ export default function Dashboard({
           {topServices.map((t) => (
             <div key={t.defect} className="cart-line"><span>{t.defect} • {t.count} OS</span><strong>{brl(t.revenue)}</strong></div>
           ))}
-          <p className="muted small">Receita = mão de obra + peças − desconto da OS.</p>
+          <p className="muted small">Receita = peças/serviços − desconto da OS.</p>
         </div>
         <div className="panel">
           <h2>Produtos com maior margem vendida</h2>
