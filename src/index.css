@@ -218,6 +218,32 @@ table.data tr.clickable { cursor: pointer; }
 .pill.gray { background: #263449; color: #cbd5e1; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 
+/* ---------- Busca de garantia (tela de OS) ---------- */
+.warranty-panel h2 { margin-bottom: 4px; }
+.warranty-panel .toolbar input[type="search"] { flex: 1; min-width: 240px; }
+.warranty-results { display: grid; gap: 10px; margin-top: 14px; }
+.warranty-card {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.warranty-card:hover { border-color: var(--blue); }
+.warranty-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+
 /* ---------- PDV ---------- */
 .pos-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
 .pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
