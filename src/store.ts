@@ -105,6 +105,7 @@ export function seedDB(): DB {
     settings: defaultSettings(),
     nextOrderNumber: 1001,
     nextSaleNumber: 5001,
+    dataEpoch: 0,
   };
 }
 
@@ -174,6 +175,10 @@ export function normalizeDB(parsed: unknown): DB {
   merged.notifications = p.notifications || [];
   merged.nextOrderNumber = p.nextOrderNumber || base.nextOrderNumber;
   merged.nextSaleNumber = p.nextSaleNumber || base.nextSaleNumber;
+  merged.dataEpoch =
+    typeof p.dataEpoch === 'number' && Number.isInteger(p.dataEpoch) && p.dataEpoch >= 0
+      ? p.dataEpoch
+      : 0;
   return merged;
 }
 
