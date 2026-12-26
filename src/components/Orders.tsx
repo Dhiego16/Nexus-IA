@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDate, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, searchWarranty, toDatetimeLocalValue, todayISO, uid, validateOrderForm, warrantyText, whatsappLink } from '../store';
+import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDate, fmtDateTime, fmtExpectedDate, formatCpfCnpj, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, searchWarranty, toDatetimeLocalValue, todayISO, uid, validateOrderForm, warrantyText, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
@@ -265,7 +265,7 @@ function PrintDocPreview({ order, customerName }: { order: ServiceOrder; custome
       <p><strong>OS #{order.number}</strong> — {customerName}</p>
       <p>{order.deviceBrand} {order.deviceModel} — {order.defect}</p>
       <p>Status: {order.status} • Previsão: {fmtExpectedDate(order.expectedDate)}</p>
-      <p>Mão de obra: {brl(order.laborCost)} • Peças: {order.parts.map((p) => `${p.qty}x ${p.name}`).join(', ') || '—'}</p>
+      <p>Peças/serviços: {order.parts.map((p) => `${p.qty}x ${p.name}`).join(', ') || '—'}{order.laborCost > 0 ? ` • Serviço já incluído: ${brl(order.laborCost)}` : ''}</p>
       <p><strong>Total: {brl(orderTotal(order))}</strong></p>
       <p className="muted small">A prévia acima é um resumo. O documento impresso sai em folha A4, com logo, endereço, WhatsApp, garantia e assinaturas.</p>
     </div>
@@ -294,6 +294,7 @@ function OrderForm({
   );
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newCpf, setNewCpf] = useState('');
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [imei, setImei] = useState('');
@@ -301,7 +302,8 @@ function OrderForm({
   const [defect, setDefect] = useState('');
   const [priority, setPriority] = useState<'Baixa' | 'Normal' | 'Alta' | 'Urgente'>('Normal');
   const [expected, setExpected] = useState(todayISO());
-  const [labor, setLabor] = useState(0);
+  const [serviceName, setServiceName] = useState('');
+  const [servicePrice, setServicePrice] = useState(0);
   const [error, setError] = useState('');
   // Trava contra duplo envio enquanto o número da OS é reservado na nuvem.
   const [saving, setSaving] = useState(false);
@@ -323,13 +325,13 @@ function OrderForm({
     // validateOrderForm (store.ts).
     const err = validateOrderForm({
       brand, model, defect,
-      customerId, newName, newPhone,
+      customerId, newName, newPhone, newCpf,
     });
     if (err) { setError(err); return; }
     let cid = customerId;
     if (customerId === '__new__') {
       cid = uid();
-      update((d) => { d.customers.push({ id: cid, name: newName.trim(), phone: newPhone.trim(), createdAt: new Date().toISOString() }); });
+      update((d) => { d.customers.push({ id: cid, name: newName.trim(), phone: newPhone.trim(), cpf: formatCpfCnpj(newCpf), createdAt: new Date().toISOString() }); });
     }
     setSaving(true);
     // Reserva o número na nuvem (transação atômica) para dois computadores
@@ -352,9 +354,12 @@ function OrderForm({
       priority,
       status: 'Recebido',
       expectedDate: expected,
-      laborCost: labor || 0,
+      // Sem mão de obra separada: o preço da peça/serviço já inclui.
+      laborCost: 0,
       discount: 0,
-      parts: [],
+      parts: serviceName.trim() && servicePrice > 0
+        ? [{ productId: `avulso-${uid()}`, name: serviceName.trim(), price: servicePrice, qty: 1 }]
+        : [],
       paid: false,
       paymentMethod: '',
       internalNotes: '',
@@ -391,6 +396,7 @@ function OrderForm({
             <div className="grid-2">
               <div className="field"><label>Nome do cliente</label><input value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus /></div>
               <div className="field"><label>Telefone / WhatsApp</label><input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="(62) 99999-9999" /></div>
+              <div className="field"><label>CPF/CNPJ (opcional)</label><input value={newCpf} onChange={(e) => setNewCpf(e.target.value)} placeholder="Sai impresso na OS em folha A4" inputMode="numeric" /></div>
             </div>
           )}
           <div className="grid-4">
@@ -413,7 +419,10 @@ function OrderForm({
                 <span className="muted"> · hora 00:00 = o dia inteiro</span>
               </div>
             </div>
-            <div className="field"><label>Mão de obra (R$)</label><input type="number" min={0} step="0.01" value={labor || ''} onChange={(e) => setLabor(Number(e.target.value))} /></div>
+          </div>
+          <div className="grid-2">
+            <div className="field"><label>Serviço/peça e valor fechado (opcional)</label><input value={serviceName} onChange={(e) => setServiceName(e.target.value)} placeholder="Ex.: Troca de tela — valor já com mão de obra" /></div>
+            <div className="field"><label>Valor (R$)</label><input type="number" min={0} step="0.01" value={servicePrice || ''} onChange={(e) => setServicePrice(Number(e.target.value))} /></div>
           </div>
           {error && <p className="error">{error}</p>}
           <div className="actions">
@@ -448,15 +457,16 @@ function OrderDetail({
   const [diagnosis, setDiagnosis] = useState(order.diagnosis);
   const [serviceDone, setServiceDone] = useState(order.serviceDone);
   const [devicePassword, setDevicePassword] = useState(order.devicePassword);
-  const [labor, setLabor] = useState(order.laborCost);
   const [discount, setDiscount] = useState(order.discount);
   const [notes, setNotes] = useState(order.internalNotes);
   const [technicianId, setTechnicianId] = useState(order.technicianId || '');
   const [partId, setPartId] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customPrice, setCustomPrice] = useState(0);
   const [partQty, setPartQty] = useState(1);
   // Status é local até salvar: trocar o status não gera o aviso na hora.
   // Antes, trocar o status avisava na hora com a OS como estava ao abrir o
-  // modal (mão de obra ainda 0) e a mensagem de "Pronto" saía R$ 0,00.
+  // modal (valor ainda não lançado) e a mensagem de "Pronto" saía R$ 0,00.
   const [status, setStatus] = useState<OrderStatus>(order.status);
 
   // A OS pode mudar em outro aparelho com o detalhe aberto aqui: os campos
@@ -471,7 +481,6 @@ function OrderDetail({
     if (diagnosis === prev.diagnosis && order.diagnosis !== prev.diagnosis) setDiagnosis(order.diagnosis);
     if (serviceDone === prev.serviceDone && order.serviceDone !== prev.serviceDone) setServiceDone(order.serviceDone);
     if (devicePassword === prev.devicePassword && order.devicePassword !== prev.devicePassword) setDevicePassword(order.devicePassword);
-    if (labor === prev.laborCost && order.laborCost !== prev.laborCost) setLabor(order.laborCost);
     if (discount === prev.discount && order.discount !== prev.discount) setDiscount(order.discount);
     if (notes === prev.internalNotes && order.internalNotes !== prev.internalNotes) setNotes(order.internalNotes);
     if (technicianId === (prev.technicianId || '') && order.technicianId !== prev.technicianId) setTechnicianId(order.technicianId || '');
@@ -488,7 +497,7 @@ function OrderDetail({
   }, []);
 
   const customer = db.customers.find((c) => c.id === order.customerId);
-  const live: ServiceOrder = { ...order, status, diagnosis, serviceDone, devicePassword, laborCost: labor, discount, internalNotes: notes, technicianId };
+  const live: ServiceOrder = { ...order, status, diagnosis, serviceDone, devicePassword, discount, internalNotes: notes, technicianId };
 
   async function save() {
     // Fase 3 (3b): entregar sem pagamento tira a OS da lista "Cobrar OS"
@@ -505,7 +514,7 @@ function OrderDetail({
     const pwdToSave = canSeeDevicePassword(user.role) ? devicePassword : order.devicePassword;
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
-      if (o) { o.diagnosis = diagToSave; o.devicePassword = pwdToSave; o.serviceDone = serviceDone; o.laborCost = labor; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
+      if (o) { o.diagnosis = diagToSave; o.devicePassword = pwdToSave; o.serviceDone = serviceDone; o.discount = discount; o.internalNotes = notes; o.technicianId = technicianId; }
     });
     onChanged({ ...live, diagnosis: diagToSave, devicePassword: pwdToSave });
     // Se o status mudou, o aviso sai agora, com a OS já editada (valor final).
@@ -540,10 +549,25 @@ function OrderDetail({
     onChanged(next);
   }
 
+  /** Serviço/peça fora do estoque (formatação, limpeza, tela encomendada):
+   * entra como item da OS com o valor fechado, já com mão de obra — sem
+   * baixa de estoque e sem campo de mão de obra separado. */
+  function addCustomService() {
+    if (!customName.trim() || customPrice <= 0) return;
+    const item = { productId: `avulso-${uid()}`, name: customName.trim(), price: customPrice, qty: 1 };
+    update((d) => {
+      const o = d.orders.find((x) => x.id === order.id);
+      if (o) o.parts.push(item);
+    });
+    onChanged({ ...live, parts: [...live.parts, item] });
+    setCustomName('');
+    setCustomPrice(0);
+  }
+
   async function removePart(productId: string) {
     const part = order.parts.find((x) => x.productId === productId);
     if (!part) return;
-    if (!(await confirmPopup(`Remover ${part.qty}x ${part.name} desta OS? A peça volta para o estoque e sai do valor da OS.`, 'Remover peça'))) return;
+    if (!(await confirmPopup(`Remover ${part.qty}x ${part.name} desta OS? Sai do valor da OS${db.products.some((x) => x.id === productId) ? ' e a peça volta para o estoque' : ''}.`, 'Remover peça'))) return;
     update((d) => {
       const o = d.orders.find((x) => x.id === order.id);
       const prod = d.products.find((x) => x.id === productId);
@@ -596,7 +620,7 @@ function OrderDetail({
           <div className="field"><label>Diagnóstico do técnico</label><textarea rows={2} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} readOnly={!canEditDiagnosis(user.role)} placeholder={canEditDiagnosis(user.role) ? '' : 'Só o técnico ou o dono edita o diagnóstico.'} /></div>
           <div className="field"><label>Serviço executado</label><textarea rows={2} value={serviceDone} onChange={(e) => setServiceDone(e.target.value)} /></div>
         </div>
-        <h3>Peças do estoque (baixa automática)</h3>
+        <h3>Peças e serviços da OS</h3>
         <table className="data">
           <thead><tr><th>Peça</th><th className="num">Qtd.</th><th className="num">Preço</th><th className="num">Subtotal</th><th></th></tr></thead>
           <tbody>
@@ -614,8 +638,16 @@ function OrderDetail({
           <input type="number" min={1} value={partQty} onChange={(e) => setPartQty(Number(e.target.value))} style={{ width: 90 }} />
           <button className="btn secondary" onClick={addPart}>Adicionar peça</button>
         </div>
-        <div className="grid-3">
-          <div className="field"><label>Mão de obra (R$)</label><input type="number" min={0} step="0.01" value={labor} onChange={(e) => setLabor(Number(e.target.value))} /></div>
+        <div className="toolbar" style={{ marginTop: 10 }}>
+          <input value={customName} onChange={(e) => setCustomName(e.target.value)} placeholder="Serviço/peça fora do estoque (ex.: Formatação, Troca de bateria)" style={{ flex: 1 }} />
+          <input type="number" min={0} step="0.01" placeholder="Valor (R$)" value={customPrice || ''} onChange={(e) => setCustomPrice(Number(e.target.value))} style={{ width: 130 }} />
+          <button className="btn secondary" onClick={addCustomService}>Adicionar serviço</button>
+        </div>
+        <p className="muted small">O valor da peça/serviço já inclui a mão de obra — não há valor separado.</p>
+        {order.laborCost > 0 && (
+          <p className="muted small">Serviço já incluído nesta OS: {brl(order.laborCost)} (valor lançado antes, mantido no total).</p>
+        )}
+        <div className="grid-2">
           <div className="field"><label>Desconto (R$)</label><input type="number" min={0} step="0.01" value={discount} onChange={(e) => setDiscount(Number(e.target.value))} /></div>
           <div className="field"><label>Total</label><input value={brl(orderTotal(live))} readOnly /></div>
         </div>
