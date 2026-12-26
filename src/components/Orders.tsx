@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DB, OrderStatus, ServiceOrder, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, toDatetimeLocalValue, todayISO, uid, validateOrderForm, whatsappLink } from '../store';
+import { brl, buildNotificationMessage, canEditDiagnosis, canSeeDevicePassword, deliveredUnpaidWarning, fmtDate, fmtDateTime, fmtExpectedDate, isDeliveredUnpaid, normalizeExpectedDate, orderTotal, quickExpectedDate, searchWarranty, toDatetimeLocalValue, todayISO, uid, validateOrderForm, warrantyText, whatsappLink } from '../store';
 import { reserveOrderNumber } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import { PrintDoc, PrintPreview } from './PrintDoc';
@@ -35,6 +35,14 @@ export default function Orders({
   const [showForm, setShowForm] = useState(false);
   const [selected, setSelected] = useState<ServiceOrder | null>(null);
   const [printOrder, setPrintOrder] = useState<ServiceOrder | null>(null);
+  // Busca de garantia do balcão: o texto digitado e a consulta já feita
+  // (null = ainda não buscou; os resultados acompanham o banco ao vivo).
+  const [warrantyQuery, setWarrantyQuery] = useState('');
+  const [warrantySearch, setWarrantySearch] = useState<string | null>(null);
+  const warrantyResults = useMemo(
+    () => (warrantySearch === null ? [] : searchWarranty(db.orders, db.customers, warrantySearch, db.settings.warrantyMonths)),
+    [db.orders, db.customers, db.settings.warrantyMonths, warrantySearch],
+  );
 
   // Atalho: N abre nova OS (fora de campos de texto)
   useEffect(() => {
@@ -127,6 +135,60 @@ export default function Orders({
     <div>
       <h1>Ordens de Serviço</h1>
       <p className="subtitle">Fila de consertos da loja. Clique numa OS para abrir os detalhes. Atalho: <kbd>N</kbd> nova OS.</p>
+
+      <div className="panel warranty-panel">
+        <h2>Buscar garantia</h2>
+        <p className="muted small">Digite o telefone do cliente (com ou sem DDD) ou o número da OS. A garantia é de {warrantyText(db.settings.warrantyMonths)} a partir da data de entrega.</p>
+        <form
+          className="toolbar"
+          style={{ marginBottom: 0 }}
+          onSubmit={(e) => { e.preventDefault(); setWarrantySearch(warrantyQuery.trim()); }}
+        >
+          <input
+            type="search"
+            inputMode="tel"
+            placeholder="Telefone do cliente ou nº da OS…"
+            value={warrantyQuery}
+            onChange={(e) => setWarrantyQuery(e.target.value)}
+            aria-label="Buscar garantia por telefone ou número da OS"
+          />
+          <button type="submit" className="btn">Buscar garantia</button>
+          {warrantySearch !== null && (
+            <button type="button" className="btn ghost" onClick={() => { setWarrantyQuery(''); setWarrantySearch(null); }}>Limpar</button>
+          )}
+        </form>
+        {warrantySearch !== null && warrantyResults.length === 0 && (
+          <div className="empty">Nenhuma OS encontrada para “{warrantySearch}”. Confira o telefone ou o número da OS e tente de novo.</div>
+        )}
+        {warrantyResults.length > 0 && (
+          <div className="warranty-results">
+            {warrantyResults.map(({ order: o, customerName: name, customerPhone: phone, status }) => (
+              <button key={o.id} type="button" className="warranty-card" onClick={() => setSelected(o)}>
+                <span className="warranty-card-head">
+                  <strong>OS #{o.number} — {name}</strong>
+                  {status.state === 'valida' && <span className="pill green">Garantia válida</span>}
+                  {status.state === 'vencida' && <span className="pill red">Garantia vencida</span>}
+                  {status.state === 'sem-data' && <span className="pill gray">Sem data de entrega</span>}
+                </span>
+                <span className="muted small">{o.deviceBrand} {o.deviceModel}{phone ? ` • ${phone}` : ''} • Status: {o.status}</span>
+                <span><strong>Serviço feito:</strong> {o.serviceDone || '—'}{!o.serviceDone && o.defect ? ` (defeito relatado: ${o.defect})` : ''}</span>
+                {status.state === 'sem-data' ? (
+                  <span>Entrega não registrada nesta OS — não dá para calcular o prazo da garantia.</span>
+                ) : (
+                  <span>
+                    Entregue em <strong>{fmtDate(o.deliveredAt)}</strong> • Garantia até <strong>{fmtDate(status.endDate)}</strong>
+                    {status.state === 'valida'
+                      ? status.daysRemaining === 0
+                        ? ' — vence hoje.'
+                        : ` — ainda vale, faltam ${status.daysRemaining} ${status.daysRemaining === 1 ? 'dia' : 'dias'}.`
+                      : ` — venceu há ${Math.abs(status.daysRemaining || 0)} ${Math.abs(status.daysRemaining || 0) === 1 ? 'dia' : 'dias'}.`}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="toolbar">
         <input type="search" placeholder="Buscar por nº, cliente, aparelho ou defeito…" value={search} onChange={(e) => setSearch(e.target.value)} />
