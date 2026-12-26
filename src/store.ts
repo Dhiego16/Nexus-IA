@@ -35,6 +35,15 @@ export function defaultSettings(): Settings {
   };
 }
 
+/**
+ * Comissão do técnico: % do valor de serviço JÁ LANÇADO na OS
+ * (laborCost legado). A loja decidiu em 25/12/2026 que não existe valor
+ * de mão de obra separado — o preço da peça/serviço já inclui —, então
+ * OS novas nascem sem esse valor e não geram comissão por esta regra.
+ * O percentual da loja está em 0%; se um dia quiserem comissionar sobre
+ * o valor total da OS, é uma regra nova para o dono definir, não uma
+ * troca silenciosa de base aqui.
+ */
 export function orderCommission(order: { laborCost: number }, commissionPercent: number): number {
   return Math.max(0, (order.laborCost * commissionPercent) / 100);
 }
@@ -123,7 +132,10 @@ export function normalizeDB(parsed: unknown): DB {
     merged.settings.templates['Entregue'] = DEFAULT_TEMPLATES['Entregue'];
   }
   merged.cashSessions = p.cashSessions || [];
-  merged.customers = p.customers || [];
+  merged.customers = (p.customers || []).map((c) => ({
+    ...c,
+    cpf: typeof c.cpf === 'string' ? c.cpf : '',
+  }));
   merged.products = (p.products || []).map((prod) => ({
     ...prod,
     barcode: prod.barcode || '',
@@ -132,6 +144,10 @@ export function normalizeDB(parsed: unknown): DB {
     ...o,
     technicianId: o.technicianId || '',
     deliveredAt: (o as { deliveredAt?: string }).deliveredAt || '',
+    // laborCost é legado (mão de obra separada, extinta em 25/12/2026):
+    // valor positivo de OS antiga é preservado para o total não mudar;
+    // ausente/inválido vira 0.
+    laborCost: typeof o.laborCost === 'number' && o.laborCost > 0 ? o.laborCost : 0,
   }));
   merged.sales = (p.sales || []).map((s) => {
     // Migração Fase 2 (2b): orderId guardava o NÚMERO da OS como string;
@@ -298,13 +314,124 @@ export function warrantyText(months: number): string {
   return `${months} ${months === 1 ? 'mês' : 'meses'}`;
 }
 
+/** Categorias do termo de garantia, detectadas das peças/serviços, do
+ * serviço executado e do defeito relatado. Cada categoria tem a sua
+ * condição de perda especificada no termo que o cliente assina — não é
+ * só texto de tela para todo serviço (decisão da loja em 25/12/2026). */
+export type WarrantyCategory =
+  | 'tela' | 'bateria' | 'conector' | 'placa' | 'camera'
+  | 'audio' | 'botoes' | 'software' | 'limpeza' | 'geral';
+
+const WARRANTY_KEYWORDS: [WarrantyCategory, string[]][] = [
+  ['tela', ['tela', 'display', 'lcd', 'oled', 'amoled', 'touchscreen', 'touch screen', 'frontal', 'vidro da tela']],
+  ['bateria', ['bateria', 'baterias']],
+  ['conector', ['conector', 'conector de carga', 'entrada de carga', 'porta de carga', 'flex de carga', 'placa de carga', 'subplaca de carga', 'dock de carga', 'porta usb', 'usb c', 'type c', 'tipo c']],
+  ['placa', ['placa mae', 'placa logica', 'mainboard', 'reparo de placa', 'reparo em placa', 'curto na placa', 'reballing', 'solda bga', 'pmic', 'placa']],
+  ['camera', ['camera', 'camera frontal', 'camera traseira', 'modulo camera', 'lente da camera', 'vidro da camera']],
+  ['audio', ['alto falante', 'altofalante', 'auricular', 'microfone', 'campainha', 'speaker', 'buzzer', 'audio', 'saida de som', 'sem som']],
+  ['botoes', ['botao', 'botoes', 'tecla', 'teclas', 'botao power', 'botao volume', 'botao home', 'flex power', 'flex volume', 'biometria', 'sensor digital']],
+  ['software', ['formatacao', 'formatar', 'formatado', 'software', 'firmware', 'reinstalacao do sistema', 'atualizacao do sistema', 'reset de fabrica', 'conta google', 'frp', 'desbloqueio de conta', 'limpeza de cache']],
+  ['limpeza', ['limpeza interna', 'desoxidacao', 'desoxidar', 'banho quimico', 'oxidacao', 'oxidado', 'oxidada', 'corrosao', 'umidade interna', 'limpeza']],
+];
+
+/** Frases que geram categoria errada se lidas palavra a palavra: são
+ * apagadas do texto antes da busca (a categoria certa vem da frase
+ * maior, ex.: "placa de carga" casa conector antes de apagar "placa"). */
+const WARRANTY_PHRASE_GUARDS: [string, string][] = [
+  // [frase, substituto que preserva a categoria certa]
+  ['placa de carga', 'conector'],
+  ['subplaca de carga', 'conector'],
+  ['camera frontal', 'camera'],
+  ['vidro da camera', 'camera'],
+  ['limpeza de cache', 'software'],
+  ['sistema de carga', ''],
+  ['power bank', ''],
+];
+
+function normalizeForWarranty(text: string): string {
+  let out = (text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  for (const [phrase, replacement] of WARRANTY_PHRASE_GUARDS) {
+    out = out.split(phrase).join(replacement);
+  }
+  return ` ${out} `;
+}
+
+function categoriesIn(text: string): WarrantyCategory[] {
+  const haystack = normalizeForWarranty(text);
+  return WARRANTY_KEYWORDS
+    .filter(([, words]) => words.some((w) => haystack.includes(` ${w} `)))
+    .map(([cat]) => cat);
+}
+
+/**
+ * Categorias presentes na OS, sem repetir. A fonte confiável é o que foi
+ * lançado/feito (peças/serviços e serviço executado); o defeito relatado
+ * só entra quando nada foi lançado ainda — cliente pode reclamar da tela
+ * e o serviço feito ser troca de bateria, e o termo é o da bateria.
+ * Sem categoria reconhecida, cai em 'geral'.
+ */
+export function warrantyCategories(order: {
+  defect?: string;
+  serviceDone?: string;
+  parts?: { name: string }[];
+}): WarrantyCategory[] {
+  const done = categoriesIn(
+    [order.serviceDone || '', ...(order.parts || []).map((part) => part.name)].join(' \n '),
+  );
+  if (done.length > 0) return done;
+  const reported = categoriesIn(order.defect || '');
+  return reported.length > 0 ? reported : ['geral'];
+}
+
+/** Condição de perda de garantia de cada categoria, em linguagem direta. */
+export const WARRANTY_LOSS_CLAUSES: Record<WarrantyCategory, string> = {
+  tela: 'Tela: perde a garantia se trincar ou quebrar, manchar, oxidar ou molhar.',
+  bateria: 'Bateria: perde a garantia se molhar ou inchar.',
+  conector: 'Conector de carga: perde a garantia se forçar o cabo, entortar ou quebrar o conector, ou se molhar/oxidar.',
+  placa: 'Placa: perde a garantia se molhar/oxidar, sofrer queda ou dano físico, ou for mexida por terceiros.',
+  camera: 'Câmera: perde a garantia se a lente trincar ou riscar, ou se molhar/oxidar.',
+  audio: 'Áudio (alto-falante, auricular ou microfone): perde a garantia se molhar/oxidar, sofrer dano físico ou entupir de sujeira.',
+  botoes: 'Botões: perde a garantia se sofrer dano físico, forçar o botão ou molhar/oxidar.',
+  software: 'Software/formatação: a garantia é só do serviço feito; perde se o sistema for alterado, atualizado ou mexido por terceiros, e não cobre defeito de peça/hardware nem senha, conta ou dados perdidos.',
+  limpeza: 'Limpeza/desoxidação: o serviço não garante peça já oxidada; perde a garantia se o aparelho molhar de novo ou a oxidação voltar.',
+  geral: 'Serviço/peça trocada: perde a garantia em caso de dano físico, líquido/oxidação ou mau uso.',
+};
+
+/** Regra geral que vale para TODAS as peças e serviços da OS. */
+export const WARRANTY_GENERAL_RULE =
+  'Em todas as peças e serviços, perde a garantia em caso de queda ou dano físico, líquido ou oxidação, mau uso, ou abertura/reparo do aparelho por terceiros.';
+
+/**
+ * Linhas do termo de garantia da OS: prazo, cláusula de perda de cada
+ * categoria presente e a regra geral. O cliente assina ciente das
+ * condições de perda (ver PrintDoc, folha A4).
+ */
+export function warrantyTermLines(
+  order: { defect?: string; serviceDone?: string; parts?: { name: string }[] },
+  months: number,
+  until?: string | null,
+): string[] {
+  const lines = [
+    `Garantia de ${warrantyText(months)} a partir da entrega${until ? `, válida até ${until}` : ''}, apenas do que foi consertado ou trocado nesta Ordem de Serviço. Perde a garantia nas condições abaixo:`,
+    ...warrantyCategories(order).map((cat) => WARRANTY_LOSS_CLAUSES[cat]),
+    WARRANTY_GENERAL_RULE,
+  ];
+  return lines;
+}
+
 export function buildNotificationMessage(
   settings: Settings,
   order: { number: number; deviceBrand: string; deviceModel: string; expectedDate: string; laborCost: number; parts: { price: number; qty: number }[]; discount: number },
   customerName: string,
   status: OrderStatus,
 ): string {
-  const total = order.laborCost + order.parts.reduce((s, p) => s + p.price * p.qty, 0) - order.discount;
+  const total = orderTotal(order);
   const template = settings.templates[status] || DEFAULT_TEMPLATES[status] || '';
   return renderTemplate(template, {
     nome: customerName,
@@ -360,14 +487,90 @@ export function canSeeDevicePassword(role: string): boolean {
   return role !== 'caixa';
 }
 
+/**
+ * CPF/CNPJ opcional do cliente (25/12/2026): sai impresso na OS A4 no
+ * campo que já existia em branco; sem CPF, o campo continua em branco
+ * para preencher à mão. Nunca vai para a consulta pública nem para o
+ * WhatsApp. Guardado formatado; cliente antigo sem o campo continua
+ * válido (normalizeDB completa com '').
+ */
+export function formatCpfCnpj(value: string): string {
+  const d = (value || '').replace(/\D/g, '');
+  if (d.length === 11) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+  if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+  return (value || '').trim();
+}
+
+/** Vazio é válido (opcional). Preenchido precisa ser CPF (11 dígitos) ou
+ * CNPJ (14) com dígitos verificadores certos. */
+export function isValidCpfCnpj(value: string): boolean {
+  const d = (value || '').replace(/\D/g, '');
+  if (d.length === 0) return true;
+  if (/^(\d)\1+$/.test(d)) return false;
+  const check = (digits: string, weights: number[]) => {
+    const sum = weights.reduce((acc, w, i) => acc + Number(digits[i]) * w, 0);
+    const rest = sum % 11;
+    return (rest < 2 ? 0 : 11 - rest) === Number(digits[weights.length]);
+  };
+  if (d.length === 11) {
+    return check(d, [10, 9, 8, 7, 6, 5, 4, 3, 2]) && check(d, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  }
+  if (d.length === 14) {
+    return check(d, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) && check(d, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  }
+  return false;
+}
+
 export function whatsappLink(phone: string, message: string): string {
   const digits = phone.replace(/\D/g, '');
   const num = digits.startsWith('55') ? digits : '55' + digits;
   return `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
 }
 
+/**
+ * Total da OS = peças/serviços (preço já com mão de obra incluída)
+ * − desconto. `laborCost` é LEGADO: OS antigas lançaram mão de obra
+ * separada e esse valor continua somando para o total antigo não mudar
+ * silenciosamente; OS novas nascem com laborCost 0 e nenhum campo de
+ * mão de obra existe mais na tela/impressão.
+ */
 export function orderTotal(o: { laborCost: number; parts: { price: number; qty: number }[]; discount: number }): number {
   return Math.max(0, o.laborCost + o.parts.reduce((s, p) => s + p.price * p.qty, 0) - o.discount);
+}
+
+/** Itens que "Cobrar OS" joga no carrinho do PDV: as peças/serviços da OS
+ * (preço já com mão de obra) e, só em OS antiga, o valor de mão de obra
+ * já lançado (laborCost legado), para a cobrança fechar no mesmo total
+ * da OS. productId null: a baixa de estoque já foi feita na OS. */
+export function orderChargeItems(order: {
+  id: string; number: number; deviceBrand: string; deviceModel: string;
+  laborCost: number; parts: { name: string; price: number; qty: number }[];
+}): { productId: null; name: string; price: number; qty: number; orderId: string }[] {
+  const items: { productId: null; name: string; price: number; qty: number; orderId: string }[] = [];
+  if (order.laborCost > 0) {
+    items.push({
+      productId: null,
+      name: `OS #${order.number} — ${order.deviceBrand} ${order.deviceModel} (serviço)`,
+      price: order.laborCost, qty: 1, orderId: order.id,
+    });
+  }
+  for (const part of order.parts) {
+    items.push({
+      productId: null,
+      name: `${part.name} (OS #${order.number})`,
+      price: part.price, qty: part.qty, orderId: order.id,
+    });
+  }
+  // OS sem nenhum item (ex.: orçamento ainda não lançado): um item zerado
+  // carrega o vínculo para a cobrança fechar e marcar paga/entregue.
+  if (items.length === 0) {
+    items.push({
+      productId: null,
+      name: `OS #${order.number} — ${order.deviceBrand} ${order.deviceModel} (serviço)`,
+      price: 0, qty: 1, orderId: order.id,
+    });
+  }
+  return items;
 }
 
 /** Venda em dinheiro (a única que entra no saldo esperado do caixa). */
@@ -453,6 +656,7 @@ export function validateOrderForm(f: {
   customerId: string;
   newName: string;
   newPhone: string;
+  newCpf?: string;
 }): string | null {
   if (!f.brand.trim() || !f.model.trim() || !f.defect.trim()) {
     return 'Informe marca, modelo e defeito do aparelho.';
@@ -460,6 +664,9 @@ export function validateOrderForm(f: {
   if (f.customerId === '__new__') {
     if (!f.newName.trim() || !f.newPhone.trim()) {
       return 'Informe nome e telefone do cliente.';
+    }
+    if (!isValidCpfCnpj(f.newCpf || '')) {
+      return 'CPF/CNPJ inválido. Confira os números ou deixe em branco.';
     }
   } else if (!f.customerId) {
     return 'Selecione ou cadastre um cliente.';
