@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
-import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyText } from '../store';
+import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyEndDate, warrantyTermLines, warrantyText } from '../store';
 
 import { PRINT_FORMAT_LABELS, PRINT_PAGE_CSS, resolvePrintFormat, type PrintFormat } from '../printFormat';
 
@@ -82,7 +82,9 @@ export function PrintDoc({
                 <hr />
                 <table>
                   <tbody>
-                    <tr><td>Mão de obra</td><td style={{ textAlign: 'right' }}>{brl(order.laborCost)}</td></tr>
+                    {order.laborCost > 0 && (
+                      <tr><td>Serviço</td><td style={{ textAlign: 'right' }}>{brl(order.laborCost)}</td></tr>
+                    )}
                     {order.parts.map((p, i) => (
                       <tr key={i}><td>{p.qty}x {p.name}</td><td style={{ textAlign: 'right' }}>{brl(p.price * p.qty)}</td></tr>
                     ))}
@@ -92,7 +94,7 @@ export function PrintDoc({
                   </tbody>
                 </table>
                 <hr />
-                <div>Garantia de {settings.warrantyMonths} meses para o serviço e peças trocadas, conforme condições da loja.</div>
+                {warrantyTermLines(order, settings.warrantyMonths).map((line, i) => <div key={i}>{line}</div>)}
               </>
             )}
             {sale && (
@@ -114,7 +116,7 @@ export function PrintDoc({
                   </tbody>
                 </table>
                 <hr />
-                <div>Garantia de {settings.warrantyMonths} meses para produtos e serviços, conforme condições da loja.</div>
+                <div>Garantia de {warrantyText(settings.warrantyMonths)} para produtos e serviços. Perde a garantia em caso de queda ou dano físico, líquido ou oxidação, mau uso, ou abertura/reparo por terceiros. O termo completo, por peça/serviço, sai na OS em folha A4.</div>
                 <div className="p-center">Obrigado pela preferência!</div>
                 {format === 'a4' && (
                   <div className="sig">
@@ -134,19 +136,16 @@ export function PrintDoc({
 
 /** Fim da garantia (entrega + meses) já formatado, ou null sem entrega. */
 function warrantyUntil(order: ServiceOrder, months: number): string | null {
-  if (!order.deliveredAt) return null;
-  const d = new Date(order.deliveredAt.length === 10 ? order.deliveredAt + 'T12:00:00' : order.deliveredAt);
-  if (Number.isNaN(d.getTime())) return null;
-  d.setMonth(d.getMonth() + months);
-  return fmtDate(d.toISOString());
+  const end = warrantyEndDate(order.deliveredAt, months);
+  return end ? fmtDate(end) : null;
 }
 
 /**
  * OS em folha A4 no modelo que a loja já usava: formulário com caixas —
  * cabeçalho com logo e número da OS, dados do cliente e do aparelho,
  * defeito, laudo, peças/serviços com técnico e totais, forma de
- * pagamento, termo de garantia e assinaturas. Campos que o sistema não
- * guarda (CPF/CNPJ, acessórios) saem em branco para preencher à mão,
+ * pagamento, termo de garantia e assinaturas. CPF/CNPJ sai preenchido
+ * quando cadastrado; sem cadastro (e acessórios) sai em branco para preencher à mão,
  * como no formulário antigo.
  */
 function OsA4({
@@ -195,7 +194,7 @@ function OsA4({
             </div>
             <div className="os-field">
               <div className="os-label">CPF/CNPJ</div>
-              <div className="os-value os-blank" />
+              <div className={`os-value${customer?.cpf ? '' : ' os-blank'}`}>{customer?.cpf || ''}</div>
             </div>
             <div className="os-field">
               <div className="os-label">Data de entrada</div>
@@ -277,7 +276,7 @@ function OsA4({
               {order.laborCost > 0 && (
                 <tr>
                   <td className="ctr">{++item}</td>
-                  <td>Mão de obra</td>
+                  <td>Serviço</td>
                   <td>{tech}</td>
                   <td className="ctr">1</td>
                   <td className="num">{brl(order.laborCost)}</td>
@@ -325,11 +324,9 @@ function OsA4({
 
         <div className="os-box">
           <div className="os-label">Termo de garantia</div>
-          <div>
-            Garantimos apenas o que foi consertado. Perde a garantia quando a tela está
-            trincada/quebrada, oxidada ou manchada. Garantia de {warrantyText(settings.warrantyMonths)} a
-            partir da entrega{until ? `, válida até ${until}` : ''}.
-          </div>
+          {warrantyTermLines(order, settings.warrantyMonths, until).map((line, i) => (
+            <div key={i} style={i > 0 ? { marginTop: 4 } : undefined}>{line}</div>
+          ))}
           <div style={{ marginTop: 8 }}>
             Declaro estar recebendo o material constante nesta Ordem de Serviço devidamente reparado.
           </div>
