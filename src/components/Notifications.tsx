@@ -281,7 +281,7 @@ export default function Notifications({
             <div className="field"><label>CNPJ (sai no cabeçalho da OS em A4)</label><input value={cnpj} onChange={(e) => setCnpj(e.target.value)} placeholder="00.000.000/0001-00" /></div>
           </div>
           <div className="field"><label>Garantia padrão (meses)</label><input type="number" min={0} value={warranty} onChange={(e) => setWarranty(Number(e.target.value))} /></div>
-          <div className="field"><label>Comissão do técnico (% da mão de obra das OS pagas e entregues)</label><input type="number" min={0} max={100} value={commission} onChange={(e) => setCommission(Number(e.target.value))} /></div>
+          <div className="field"><label>Comissão do técnico (% do serviço já lançado nas OS pagas e entregues)</label><input type="number" min={0} max={100} value={commission} onChange={(e) => setCommission(Number(e.target.value))} /></div>
           <button className="btn" onClick={saveSettings} disabled={!isAdmin}>Salvar dados da loja</button>
           {!isAdmin && <p className="muted small">Somente o dono (admin) pode alterar os dados da loja.</p>}
         </div>
