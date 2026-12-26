@@ -37,6 +37,7 @@ const changePinMod = await import(bundle('api/change-pin.ts', 'kactus-changepin-
 const cryptoMod = await import(bundle('api/_lib/crypto.ts', 'kactus-crypto-test.mjs') + '?v=' + Date.now());
 const phoneMod = await import(bundle('api/_lib/phone.ts', 'kactus-phone-test.mjs') + '?v=' + Date.now());
 const rateMod = await import(bundle('api/_lib/rateLimit.ts', 'kactus-rate-test.mjs') + '?v=' + Date.now());
+const resetMod = await import(bundle('api/reset-data.ts', 'kactus-resetdata-test.mjs') + '?v=' + Date.now());
 
 // ---------- Admin falso em memória ----------
 function makeFakeAdmin(seed) {
@@ -44,7 +45,12 @@ function makeFakeAdmin(seed) {
     users: new Map(Object.entries(seed.users || {})),
     credentials: new Map(Object.entries(seed.credentials || {})),
     customers: new Map(Object.entries(seed.customers || {})),
+    products: new Map(Object.entries(seed.products || {})),
     orders: new Map(Object.entries(seed.orders || {})),
+    sales: new Map(Object.entries(seed.sales || {})),
+    expenses: new Map(Object.entries(seed.expenses || {})),
+    cashSessions: new Map(Object.entries(seed.cashSessions || {})),
+    notifications: new Map(Object.entries(seed.notifications || {})),
     meta: new Map(Object.entries(seed.meta || {})),
   };
   const snap = (coll, id) => {
@@ -407,6 +413,57 @@ await t('cliente: seed sem pin; normalizeDB descarta pin de backup antigo; dbToD
   assert.equal(typeof store.findUserForLogin, 'undefined');
   const docs = cloud.dbToDocs(legacy);
   assert.ok(Object.values(docs.collections.users).every((u) => !('pin' in u)));
+});
+
+// ---------- 13. limpeza total dos dados (só admin) ----------
+await t('reset-data: só admin com confirmação apaga dados, zera numeração e preserva equipe/config', async () => {
+  const admin = makeFakeAdmin({
+    users: { 'u-1': { name: 'Dono', role: 'admin' }, 'u-2': { name: 'Ana', role: 'caixa' } },
+    credentials: { 'u-1': { ...cryptoMod.hashPin('4321') }, 'u-2': { ...cryptoMod.hashPin('7777') } },
+    customers: { c1: { id: 'c1', name: 'Teste' } },
+    products: { p1: { id: 'p1', name: 'Capa' } },
+    orders: { o1: { id: 'o1', number: 1008 } },
+    sales: { s1: { id: 's1', number: 5005 } },
+    expenses: { e1: { id: 'e1' } },
+    cashSessions: { k1: { id: 'k1' } },
+    notifications: { n1: { id: 'n1' }, n2: { id: 'n2' } },
+    meta: {
+      settings: { shopName: "Kactu's", warrantyMonths: 3 },
+      counters: { nextOrderNumber: 1009, nextSaleNumber: 5006 },
+    },
+  });
+  const h = resetMod.createResetDataHandler(admin);
+  const adminTok = await adminToken(admin, 'u-1', 'admin');
+  const caixaTok = await adminToken(admin, 'u-2', 'caixa');
+  // Sem token, token de caixa e confirmação errada: nada apaga.
+  eq((await call(h, 'POST', { confirm: resetMod.RESET_CONFIRM })).statusCode, 401);
+  eq((await call(h, 'POST', { confirm: resetMod.RESET_CONFIRM }, { authorization: `Bearer ${caixaTok}` })).statusCode, 403);
+  eq((await call(h, 'POST', { confirm: 'sim' }, { authorization: `Bearer ${adminTok}` })).statusCode, 400);
+  eq(admin._db.orders.size, 1);
+  // Admin com confirmação exata: limpa tudo e zera.
+  const r = await call(h, 'POST', { confirm: resetMod.RESET_CONFIRM }, { authorization: `Bearer ${adminTok}` });
+  eq(r.statusCode, 200);
+  eq(r.body.dataEpoch, 1);
+  eq(r.body.nextOrderNumber, 1001);
+  eq(r.body.nextSaleNumber, 5001);
+  for (const coll of resetMod.RESET_COLLECTIONS) {
+    eq(admin._db[coll].size, 0, coll);
+    eq(r.body.remaining[coll], 0, coll);
+  }
+  eq(r.body.deleted.notifications, 2);
+  // Equipe, credenciais e configurações preservadas.
+  eq(admin._db.users.size, 2);
+  eq(admin._db.credentials.size, 2);
+  eq(admin._db.meta.get('settings').shopName, "Kactu's");
+  const counters = admin._db.meta.get('counters');
+  eq(counters.nextOrderNumber, 1001);
+  eq(counters.nextSaleNumber, 5001);
+  eq(counters.dataEpoch, 1);
+  // Segunda limpeza: idempotente nas contagens, geração avança de novo.
+  const r2 = await call(h, 'POST', { confirm: resetMod.RESET_CONFIRM }, { authorization: `Bearer ${adminTok}` });
+  eq(r2.statusCode, 200);
+  eq(r2.body.dataEpoch, 2);
+  eq((await call(resetMod.createResetDataHandler(null), 'POST', { confirm: resetMod.RESET_CONFIRM }, { authorization: `Bearer ${adminTok}` })).statusCode, 503);
 });
 
 console.log(`OK — ${n} grupos de asserções passaram.`);
