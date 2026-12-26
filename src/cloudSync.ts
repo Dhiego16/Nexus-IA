@@ -25,6 +25,7 @@ export const COLLECTIONS = [
 
 export type CollectionName = (typeof COLLECTIONS)[number];
 
+
 export const META_SETTINGS_ID = 'settings';
 export const META_COUNTERS_ID = 'counters';
 
@@ -57,7 +58,9 @@ export function dbToDocs(db: DB): CloudDocs {
         const { pin: _pin, ...rest } = item as { pin?: string } & Record<string, unknown>;
         docs.collections[c][item.id] = { ...rest };
       } else {
-        docs.collections[c][item.id] = { ...item };
+        // Geração dos dados: escrita de aparelho com geração antiga é
+        // recusada pelas regras após a limpeza total (ver firestore.rules).
+        docs.collections[c][item.id] = { ...item, dataEpoch: db.dataEpoch ?? 0 };
       }
     }
   }
@@ -65,6 +68,7 @@ export function dbToDocs(db: DB): CloudDocs {
   docs.counters = {
     nextOrderNumber: db.nextOrderNumber,
     nextSaleNumber: db.nextSaleNumber,
+    dataEpoch: db.dataEpoch ?? 0,
   };
   return docs;
 }
@@ -74,7 +78,10 @@ export function dbToDocs(db: DB): CloudDocs {
 export function docsToDb(docs: CloudDocs): DB {
   const partial: Record<string, unknown> = {};
   for (const c of COLLECTIONS) {
-    partial[c] = Object.values(docs.collections[c] || {});
+    partial[c] = Object.values(docs.collections[c] || {}).map((doc) => {
+      const { dataEpoch: _epoch, ...rest } = doc as Record<string, unknown>;
+      return rest;
+    });
   }
   if (docs.settings) partial.settings = docs.settings;
   if (docs.counters) {
@@ -83,6 +90,9 @@ export function docsToDb(docs: CloudDocs): DB {
     }
     if (typeof docs.counters.nextSaleNumber === 'number') {
       partial.nextSaleNumber = docs.counters.nextSaleNumber;
+    }
+    if (typeof docs.counters.dataEpoch === 'number') {
+      partial.dataEpoch = docs.counters.dataEpoch;
     }
   }
   return normalizeDB(partial);
@@ -104,6 +114,9 @@ export interface StockDelta {
 }
 
 export interface Diff {
+  /** Geração dos dados em que a mudança nasceu. Diff de geração antiga
+   * (fila offline de antes da limpeza total) é descartado, nunca enviado. */
+  dataEpoch: number;
   /** Documentos novos (vão inteiros, com setDoc). */
   upserts: DocChange[];
   /** Documentos que já existiam: só os campos que mudaram (updateDoc).
@@ -162,7 +175,7 @@ export function diffDB(prev: DB, next: DB): Diff {
   const settings = deepEqual(prev.settings, next.settings)
     ? null
     : { ...next.settings };
-  return { upserts, patches, stockDeltas, deletes, settings };
+  return { dataEpoch: next.dataEpoch ?? 0, upserts, patches, stockDeltas, deletes, settings };
 }
 
 /** Campos que mudaram entre duas versões do mesmo documento. */
@@ -255,6 +268,8 @@ export function parseOutbox(raw: string | null): Diff[] {
           Array.isArray((d as Diff).deletes),
       )
       .map((d) => ({
+        dataEpoch:
+          typeof (d as Diff).dataEpoch === 'number' ? (d as Diff).dataEpoch : 0,
         upserts: d.upserts,
         patches: Array.isArray(d.patches) ? d.patches : [],
         stockDeltas: Array.isArray(d.stockDeltas) ? d.stockDeltas : [],
@@ -338,9 +353,34 @@ export function nextCounterValue(
  * contador para trás quando a nuvem sincronizar.
  */
 export function applyRemoteDB(local: DB, remote: DB): DB {
+  const localEpoch = local.dataEpoch ?? 0;
+  const remoteEpoch = remote.dataEpoch ?? 0;
+  // Limpeza total em outro aparelho: a geração nova manda inteira —
+  // entidades vazias e contadores zerados, sem o máximo ressuscitar
+  // 1009/5006. Snapshot de geração antiga (cache atrasado) é ignorado.
+  if (remoteEpoch > localEpoch) return { ...remote };
+  if (remoteEpoch < localEpoch) return local;
   return {
     ...remote,
     nextOrderNumber: Math.max(local.nextOrderNumber, remote.nextOrderNumber),
     nextSaleNumber: Math.max(local.nextSaleNumber, remote.nextSaleNumber),
+  };
+}
+
+/** DB local após a limpeza total: apaga os dados da loja e zera a
+ * numeração, preservando equipe e configurações. */
+export function clearedDB(db: DB, dataEpoch: number): DB {
+  return {
+    ...db,
+    customers: [],
+    products: [],
+    orders: [],
+    sales: [],
+    expenses: [],
+    cashSessions: [],
+    notifications: [],
+    nextOrderNumber: 1001,
+    nextSaleNumber: 5001,
+    dataEpoch,
   };
 }
