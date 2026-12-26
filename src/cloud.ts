@@ -70,7 +70,7 @@ export interface CloudHandle {
   pushDiff(prev: DB, next: DB): void;
   /** Reserva um número de OS/venda na nuvem (transação atômica).
    * `localValue` é o contador atual do aparelho (nunca reserva abaixo dele). */
-  reserveNumber(kind: 'order' | 'sale', localValue: number): Promise<number | null>;
+  reserveNumber(kind: 'order' | 'sale', localValue: number, localEpoch: number): Promise<number | null>;
   stop(): void;
 }
 
@@ -134,12 +134,22 @@ export async function signOutCloud(): Promise<void> {
 /** Handle ativo (para os componentes reservarem números sem prop drilling). */
 let activeHandle: CloudHandle | null = null;
 
-export function reserveOrderNumber(localValue: number): Promise<number | null> {
-  return activeHandle ? activeHandle.reserveNumber('order', localValue) : Promise.resolve(null);
+export function reserveOrderNumber(localValue: number, localEpoch = 0): Promise<number | null> {
+  return activeHandle ? activeHandle.reserveNumber('order', localValue, localEpoch) : Promise.resolve(null);
 }
 
-export function reserveSaleNumber(localValue: number): Promise<number | null> {
-  return activeHandle ? activeHandle.reserveNumber('sale', localValue) : Promise.resolve(null);
+export function reserveSaleNumber(localValue: number, localEpoch = 0): Promise<number | null> {
+  return activeHandle ? activeHandle.reserveNumber('sale', localValue, localEpoch) : Promise.resolve(null);
+}
+
+/** Lançado quando a nuvem já está numa geração nova (limpeza total feita
+ * em outro aparelho): criar OS/venda com o contador antigo reusaria
+ * número e ressuscitaria dado apagado. Quem chama avisa e aborta. */
+export class DataEpochChangedError extends Error {
+  constructor() {
+    super('Os dados da loja foram limpos em outro aparelho. Aguarde a sincronização e tente de novo.');
+    this.name = 'DataEpochChangedError';
+  }
 }
 
 /** Lê a fila offline persistida (Fase 2, item 2f): localStorage corrompido
@@ -225,6 +235,26 @@ export async function initCloud(opts: {
   // cada push/flush. FIFO: o flush remove do início após o sucesso, então
   // um diff só some da fila depois de aplicado (não é reenviado).
   const outbox: Diff[] = loadPersistedOutbox();
+  // Geração dos dados conhecida da nuvem. Quando ela avança (limpeza
+  // total), diffs da fila nascidos na geração antiga são descartados:
+  // enviá-los ressuscitaria registros apagados.
+  let knownEpoch = opts.local.dataEpoch ?? 0;
+  // Fila persistida de geração diferente da local atual nunca sobe.
+  for (let i = outbox.length - 1; i >= 0; i--) {
+    if ((outbox[i].dataEpoch ?? 0) !== knownEpoch) outbox.splice(i, 1);
+  }
+  function noteEpoch(epoch: unknown): void {
+    if (typeof epoch !== 'number' || epoch <= knownEpoch) return;
+    knownEpoch = epoch;
+    let dropped = false;
+    for (let i = outbox.length - 1; i >= 0; i--) {
+      if ((outbox[i].dataEpoch ?? 0) < knownEpoch) {
+        outbox.splice(i, 1);
+        dropped = true;
+      }
+    }
+    if (dropped) persistOutbox();
+  }
   let flushing = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -288,6 +318,13 @@ export async function initCloud(opts: {
     flushing = true;
     try {
       while (outbox.length > 0 && !stopped) {
+        // Diff de outra geração (fila antiga envenenada) é descartado,
+        // nunca retentado: as regras negariam e ele travaria a fila.
+        if ((outbox[0].dataEpoch ?? 0) !== knownEpoch) {
+          outbox.shift();
+          persistOutbox();
+          continue;
+        }
         const d = outbox[0];
         try {
           await applyDiff(d);
@@ -309,12 +346,14 @@ export async function initCloud(opts: {
   function pushDiff(prev: DB, next: DB): void {
     const d = diffDB(prev, next);
     if (diffIsEmpty(d)) return;
+    if ((d.dataEpoch ?? 0) < knownEpoch) return; // geração antiga: descarta
+    noteEpoch(d.dataEpoch);
     outbox.push(d);
     persistOutbox();
     void flushOutbox();
   }
 
-  async function reserveNumber(kind: 'order' | 'sale', localValue: number): Promise<number | null> {
+  async function reserveNumber(kind: 'order' | 'sale', localValue: number, localEpoch = 0): Promise<number | null> {
     if (stopped) return null;
     const field = kind === 'order' ? 'nextOrderNumber' : 'nextSaleNumber';
     const fallback = kind === 'order' ? 1001 : 5001;
@@ -322,6 +361,11 @@ export async function initCloud(opts: {
       return await runTransaction(fs, async (tx) => {
         const ref = doc(fs, 'meta', META_COUNTERS_ID);
         const snap = await tx.get(ref);
+        const cloudEpoch =
+          snap.exists() && typeof snap.data().dataEpoch === 'number'
+            ? (snap.data().dataEpoch as number)
+            : 0;
+        if (cloudEpoch !== localEpoch) throw new DataEpochChangedError();
         const cloudValue =
           snap.exists() && typeof snap.data()[field] === 'number'
             ? (snap.data()[field] as number)
@@ -330,10 +374,11 @@ export async function initCloud(opts: {
         // offline antes do doc de contadores existir na nuvem): nunca
         // reservar um número abaixo do que o aparelho já usou.
         const cur = nextCounterValue(cloudValue, localValue, fallback);
-        tx.set(ref, { [field]: cur + 1 }, { merge: true });
+        tx.set(ref, { [field]: cur + 1, dataEpoch: cloudEpoch }, { merge: true });
         return cur;
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof DataEpochChangedError) throw e;
       // Offline (transação precisa de rede) ou nuvem indisponível:
       // quem chama usa o contador local como antes.
       return null;
@@ -420,6 +465,7 @@ export async function initCloud(opts: {
       latestCounters = snap.exists()
         ? (snap.data() as Record<string, unknown>)
         : null;
+      noteEpoch(latestCounters?.dataEpoch);
       rebuild();
     },
   );
@@ -429,6 +475,7 @@ export async function initCloud(opts: {
   // Só depois dela os listeners passam a avisar (flag `ready`).
   try {
     const serverDocs = await fetchAllFromServer(fs);
+    noteEpoch(serverDocs.counters?.dataEpoch);
     if (!stopped) {
       if (decideMigration(cloudIsEmpty(serverDocs)) === 'upload') {
         const all = dbToDocs(opts.local);
@@ -456,12 +503,17 @@ export async function initCloud(opts: {
               const snap = await tx.get(ref);
               const cur = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
               const next: Record<string, number> = {};
-              for (const f of ['nextOrderNumber', 'nextSaleNumber'] as const) {
-                const cloudVal = typeof cur[f] === 'number' ? (cur[f] as number) : 0;
-                const localVal = all.counters?.[f] as number;
-                next[f] = Math.max(cloudVal, localVal);
+              const cloudEpoch = typeof cur.dataEpoch === 'number' ? cur.dataEpoch : 0;
+              const localEpoch = typeof all.counters?.dataEpoch === 'number' ? all.counters.dataEpoch : 0;
+              if (cloudEpoch === localEpoch) {
+                for (const f of ['nextOrderNumber', 'nextSaleNumber'] as const) {
+                  const cloudVal = typeof cur[f] === 'number' ? (cur[f] as number) : 0;
+                  const localVal = all.counters?.[f] as number;
+                  next[f] = Math.max(cloudVal, localVal);
+                }
+                next.dataEpoch = cloudEpoch;
+                tx.set(ref, next, { merge: true });
               }
-              tx.set(ref, next, { merge: true });
             });
           } catch {
             // Sem rede na migração: a reserva de número cria o doc depois.
