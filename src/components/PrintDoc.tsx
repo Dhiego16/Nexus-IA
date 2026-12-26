@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { LOGO_DATA_URI } from '../logo';
 import type { Customer, Sale, ServiceOrder, Settings } from '../types';
-import { brl, fmtDate, fmtDateTime, fmtExpectedDate, orderTotal, warrantyEndDate, warrantyTermLines, warrantyText } from '../store';
+import { brl, fmtDate, fmtDateTimeFull, fmtExpectedDateFull, orderTotal, warrantyEndDate, warrantyTermLines, warrantyText } from '../store';
 
 import { PRINT_FORMAT_LABELS, PRINT_PAGE_CSS, resolvePrintFormat, type PrintFormat } from '../printFormat';
 
@@ -70,7 +70,7 @@ export function PrintDoc({
             {order && (
               <>
                 <div className="p-center p-title"><strong>ORDEM DE SERVIÇO #{order.number}</strong></div>
-                <div>Data: {fmtDateTime(order.createdAt)}</div>
+                <div>Data: {fmtDateTimeFull(order.createdAt)}</div>
                 <div>Cliente: {customer?.name || '—'}</div>
                 <div>Telefone: {customer?.phone || '—'}</div>
                 <div>Aparelho: {order.deviceBrand} {order.deviceModel}</div>
@@ -78,7 +78,7 @@ export function PrintDoc({
                 {order.diagnosis && <div>Diagnóstico: {order.diagnosis}</div>}
                 {order.serviceDone && <div>Serviço: {order.serviceDone}</div>}
                 <div>Status: {order.status}</div>
-                <div>Previsão: {fmtExpectedDate(order.expectedDate)}</div>
+                <div>Previsão: {fmtExpectedDateFull(order.expectedDate)}</div>
                 <hr />
                 <table>
                   <tbody>
@@ -100,7 +100,7 @@ export function PrintDoc({
             {sale && (
               <>
                 <div className="p-center p-title"><strong>CUPOM DE VENDA #{sale.number}</strong></div>
-                <div>Data: {fmtDateTime(sale.createdAt)}</div>
+                <div>Data: {fmtDateTimeFull(sale.createdAt)}</div>
                 <div>Atendente: {sale.cashier}</div>
                 {orderNumbers && orderNumbers.length > 0 && <div>OS vinculada: {orderNumbers.map((n) => `#${n}`).join(', ')}</div>}
                 <hr />
@@ -165,11 +165,15 @@ function OsA4({
   const subtotal = partsTotal + order.laborCost;
   const total = orderTotal(order);
   const until = warrantyUntil(order, settings.warrantyMonths);
+  const termLines = warrantyTermLines(order, settings.warrantyMonths, until);
+  // OS carregada (muitos itens e/ou cláusulas do termo) compacta para
+  // continuar cabendo em 1 folha A4; OS comum mantém o tamanho normal.
+  const compact = order.parts.length >= 5 || termLines.length >= 6;
   const tech = technicianName || '—';
   let item = 0;
   return (
     <>
-      <div className="os-form">
+      <div className={`os-form${compact ? ' os-compact' : ''}`}>
         <div className="os-head">
           <img src={LOGO_DATA_URI} alt={settings.shopName} />
           <div className="os-head-info">
@@ -198,11 +202,11 @@ function OsA4({
             </div>
             <div className="os-field">
               <div className="os-label">Data de entrada</div>
-              <div className="os-value">{fmtDateTime(order.createdAt)}</div>
+              <div className="os-value">{fmtDateTimeFull(order.createdAt)}</div>
             </div>
             <div className="os-field">
               <div className="os-label">Previsão de entrega</div>
-              <div className="os-value">{fmtExpectedDate(order.expectedDate)}</div>
+              <div className="os-value">{fmtExpectedDateFull(order.expectedDate)}</div>
             </div>
           </div>
         </div>
@@ -324,7 +328,7 @@ function OsA4({
 
         <div className="os-box">
           <div className="os-label">Termo de garantia</div>
-          {warrantyTermLines(order, settings.warrantyMonths, until).map((line, i) => (
+          {termLines.map((line, i) => (
             <div key={i} style={i > 0 ? { marginTop: 4 } : undefined}>{line}</div>
           ))}
           <div style={{ marginTop: 8 }}>
@@ -340,9 +344,9 @@ function OsA4({
           </div>
         </div>
       </div>
-      <div className="os-foot">
+      <div className={`os-foot${compact ? ' os-compact' : ''}`}>
         <span>{printedBy ? `Usuário: ${printedBy}` : ''}</span>
-        <span>Impresso em {fmtDateTime(new Date().toISOString())}</span>
+        <span>Impresso em {fmtDateTimeFull(new Date().toISOString())}</span>
       </div>
     </>
   );
