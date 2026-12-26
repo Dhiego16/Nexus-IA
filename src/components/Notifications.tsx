@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { DB, OrderStatus, User } from '../types';
 import { ORDER_STATUSES } from '../types';
-import { fmtDateTime, roleLabel, todayISO, uid, whatsappLink } from '../store';
+import { fmtDateTime, normalizeDB, roleLabel, todayISO, uid, whatsappLink } from '../store';
+import { clearedDB } from '../cloudSync';
 import { getIdToken } from '../cloud';
 import { alertPopup, confirmPopup } from '../popupQueue';
 import {
@@ -50,6 +51,7 @@ export default function Notifications({
   const [newUserPin, setNewUserPin] = useState('');
   // Senha digitada para trocar a senha de cada usuário (aba Equipe, admin).
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [resetting, setResetting] = useState(false);
 
   const pending = db.notifications.filter((n) => n.status === 'pendente');
   // WhatsApp automático pelo PC da loja: configuração só deste aparelho.
@@ -135,10 +137,17 @@ export default function Notifications({
       try {
         const parsed = JSON.parse(String(reader.result));
         if (!parsed || !parsed.users || !parsed.settings) throw new Error('formato inválido');
+        // Backup de antes da limpeza total não volta: importar ressuscitaria
+        // os registros apagados e a numeração antiga.
+        const backupEpoch = typeof parsed.dataEpoch === 'number' ? parsed.dataEpoch : 0;
+        if (backupEpoch !== (db.dataEpoch ?? 0)) {
+          await alertPopup('Este backup é de outra geração dos dados da loja (de antes ou depois de uma limpeza) e não pode ser importado, para não trazer de volta registros apagados nem travar este aparelho.');
+          return;
+        }
         if (!(await confirmPopup('Importar o backup vai SUBSTITUIR todos os dados atuais deste aparelho (OS, vendas, estoque, clientes). Continuar?', 'Importar backup'))) return;
+        const normalized = normalizeDB(parsed);
         update((d) => {
-          const keep = d;
-          Object.assign(keep, parsed);
+          Object.assign(d, normalized);
         });
         await alertPopup('Backup importado. A página vai recarregar.');
         window.location.reload();
@@ -183,6 +192,59 @@ export default function Notifications({
     // existindo mesmo sem o usuário na lista.
     const err = await callChangePin({ userId: u.id, deleteCredentials: true });
     if (err) void alertPopup(`Usuário excluído da lista, mas as credenciais NÃO foram apagadas (${err}). Avise o dono.`);
+  }
+
+  // Limpeza total (só Dono): apaga os dados da loja na nuvem e neste
+  // aparelho, zera a numeração e preserva equipe, senhas e configurações.
+  // O servidor incrementa a geração dos dados, então outro aparelho não
+  // ressuscita registro apagado nem restaura a numeração antiga.
+  async function resetStoreData() {
+    if (!isAdmin || resetting) return;
+    const total =
+      db.customers.length + db.products.length + db.orders.length +
+      db.sales.length + db.expenses.length + db.cashSessions.length +
+      db.notifications.length;
+    const ok = await confirmPopup(
+      `Apagar TODOS os dados da loja? Vão sair ${db.orders.length} OS, ${db.sales.length} venda(s), ${db.customers.length} cliente(s), ${db.products.length} produto(s) e ${db.notifications.length} aviso(s) (${total} registros), na nuvem e nos aparelhos. A numeração recomeça: próxima OS #1001 e próxima venda #5001. Equipe, senhas e configurações da loja ficam. Faça backup antes se quiser guardar uma cópia. Não use o PDV em outro aparelho durante a limpeza.`,
+      'Apagar todos os dados',
+    );
+    if (!ok) return;
+    setResetting(true);
+    try {
+      const idToken = await getIdToken();
+      if (!idToken) {
+        await alertPopup('Sessão expirada. Saia e entre novamente.');
+        return;
+      }
+      const res = await fetch('/api/reset-data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ confirm: 'APAGAR_TODOS_OS_DADOS' }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        dataEpoch?: number;
+        remaining?: Record<string, number>;
+      };
+      if (!res.ok || typeof data.dataEpoch !== 'number') {
+        await alertPopup(data.error || 'O servidor recusou a limpeza. Confira as contagens na tela antes de tentar de novo.');
+        return;
+      }
+      const epoch = data.dataEpoch;
+      update((d) => {
+        Object.assign(d, clearedDB(d, epoch));
+      });
+      const left = Object.values(data.remaining || {}).reduce((a, b) => a + b, 0);
+      await alertPopup(
+        left === 0
+          ? 'Dados da loja apagados e numeração zerada: próxima OS #1001 e próxima venda #5001. Equipe, senhas e configurações foram mantidas.'
+          : 'A limpeza rodou, mas ainda restaram registros na nuvem. Confira a tela e tente de novo se precisar.',
+      );
+    } catch {
+      await alertPopup('Não foi possível falar com o servidor. A limpeza pode ter sido parcial: confira as contagens na tela e, se ainda houver registros, tente de novo.');
+    } finally {
+      setResetting(false);
+    }
   }
 
   return (
@@ -303,6 +365,23 @@ export default function Notifications({
             )}
           </div>
           <p className="muted small">{db.orders.length} OS • {db.sales.length} venda(s) • {db.customers.length} cliente(s) • {db.products.length} produto(s) neste aparelho.</p>
+        </div>
+      )}
+
+      {tab === 'loja' && isAdmin && (
+        <div className="panel">
+          <h2>Apagar dados da loja</h2>
+          <p className="muted">
+            Apaga clientes, produtos, OS, vendas, despesas, caixa e avisos na nuvem e nos aparelhos,
+            e recomeça a numeração (próxima OS #1001, próxima venda #5001).
+            Equipe, senhas e configurações da loja são mantidas. Exporte o backup antes se quiser guardar uma cópia.
+          </p>
+          <p className="muted small">
+            Hoje: {db.orders.length} OS • {db.sales.length} venda(s) • {db.customers.length} cliente(s) • {db.products.length} produto(s) • {db.notifications.length} aviso(s).
+          </p>
+          <button className="btn danger" onClick={() => void resetStoreData()} disabled={resetting}>
+            {resetting ? 'Apagando…' : 'Apagar todos os dados e zerar a numeração'}
+          </button>
         </div>
       )}
 
