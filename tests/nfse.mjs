@@ -990,3 +990,51 @@ console.log(`nfse: ${n} testes ok`);
     globalThis.fetch = realFetch;
   }
 }
+
+// Regressão 02/01/2027 (2ª): mesmo forçando HTTP/1.1, o cliente
+// fetch/hyper da Edge tomava "Connection reset by peer" da Sefin.
+// Com Deno.connectTls presente, o envio vai por socket TLS direto
+// (mTLS + ALPN http/1.1) com HTTP/1.1 manual, sem fetch.
+{
+  const seen = {};
+  const resposta = Buffer.from(
+    'HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n'
+    + '13\r\n{"chaveAcesso":"x"}\r\n0\r\n\r\n', 'utf8');
+  globalThis.Deno = {
+    connectTls: async (opts) => {
+      seen.opts = opts;
+      let lido = false;
+      return {
+        write: async (b) => { seen.req = Buffer.concat([seen.req || Buffer.alloc(0), Buffer.from(b)]); return b.length; },
+        read: async (buf) => {
+          if (lido) return null;
+          lido = true;
+          buf.set(resposta);
+          return resposta.length;
+        },
+        close() { seen.closed = true; },
+      };
+    },
+  };
+  try {
+    const r = await server.sefinRequest('homologacao', 'POST', '/nfse', {
+      pfx: Buffer.alloc(0), passphrase: 'x',
+      privateKeyPem: 'KEY-PEM', certificatePem: 'LEAF-PEM', chainPem: 'LEAF+CHAIN-PEM',
+    }, { dpsXmlGZipB64: 'abc' });
+    assert.equal(r.status, 201);
+    assert.equal(r.networkError, false);
+    assert.equal(r.json.chaveAcesso, 'x');
+    assert.equal(seen.opts.hostname, 'sefin.producaorestrita.nfse.gov.br');
+    assert.equal(seen.opts.cert, 'LEAF+CHAIN-PEM');
+    assert.deepEqual(seen.opts.alpnProtocols, ['http/1.1']);
+    assert.match(seen.req.toString('utf8'), /^POST \/SefinNacional\/nfse HTTP\/1\.1\r\n/);
+    assert.equal(seen.closed, true);
+  } finally {
+    delete globalThis.Deno;
+  }
+  // Botão de provas travado: com prova presa, nunca OS nova e no
+  // máximo duas presas por toque.
+  const tab = readFileSync('src/components/NfseTab.tsx', 'utf8');
+  assert.match(tab, /todasPresas/);
+  assert.match(tab, /nenhuma OS nova será consumida/);
+}

@@ -295,9 +295,17 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
     // Prova presa em "enviando" (Sefin sem resposta): o botão
     // consulta/reusa a MESMA DPS dessas OS, nunca consome OS nova
     // nem duplica prova (02/01/2027, OS 10533/10534).
-    const presas = invoices.filter((i) => i.environment === 'homologacao'
+    // Trava (02/01/2027): relê a lista fresca antes de decidir e,
+    // havendo QUALQUER prova presa, NUNCA consome OS nova. Reusa no
+    // máximo duas presas (a mais antiga sem retenção e a mais antiga
+    // com retenção), sem martelar a Sefin com todas de uma vez.
+    const frescas = await reload();
+    const todasPresas = frescas.filter((i) => i.environment === 'homologacao'
       && i.status === 'enviando' && orderById.has(i.orderId));
-    if (presas.length) {
+    const presas = [1, 2]
+      .map((r) => todasPresas.find((i) => (i.issRetention === 2 ? 2 : 1) === r))
+      .filter(Boolean) as typeof todasPresas;
+    if (todasPresas.length) {
       provas = presas.map((i) => ({ orderId: i.orderId, retention: i.issRetention === 2 ? 2 : 1 }));
     } else if (rejeitadaRetencao && semRetencaoOk) {
       provas = [{ orderId: rejeitadaRetencao.orderId, retention: 2 }];
@@ -313,7 +321,7 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
     }
     const ok = await confirmPopup(
       presas.length
-        ? `Consultar/reenviar a mesma DPS das ${presas.length} prova(s) presa(s) em "enviando" (sem duplicar)?`
+        ? `Consultar/reenviar a mesma DPS de ${presas.length} prova(s) presa(s) (de ${todasPresas.length} aguardando; nenhuma OS nova será consumida) em "enviando" (sem duplicar)?`
         : provas.length === 1
         ? 'Reemitir a prova de homologação COM retenção do ISS pelo tomador (sem validade fiscal), agora com o endereço completo do cliente que o sistema nacional exige?'
         : 'Emitir duas notas de PROVA em homologação (sem validade fiscal), uma sem retenção e uma com retenção do ISS pelo tomador, para conferir o DANFSe?',

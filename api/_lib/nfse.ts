@@ -147,13 +147,35 @@ export function certificateFromEnv(
       return Boolean(pub?.n && priv?.n && pub.n.toString(16) === priv.n.toString(16));
     }) || certs[0];
     if (!key || !cert) return null;
+    // Cadeia ordenada folha -> emissor -> ... (a ordem das bags do
+    // .pfx é arbitrária; cadeia fora de ordem faz a Sefin derrubar o
+    // handshake mTLS com reset, 02/01/2027). Raiz autoassinada fora:
+    // servidor valida com a própria truststore ICP-Brasil.
+    const nome = (dn: forge.pki.Certificate['subject']) =>
+      dn.attributes.map((a) => `${a.type}=${a.value}`).join(',');
+    const ordenada = [cert];
+    let atual = cert;
+    for (let i = 0; i < certs.length; i++) {
+      if (nome(atual.issuer) === nome(atual.subject)) break;
+      const emissor = certs.find((c) => !ordenada.includes(c) && nome(c.subject) === nome(atual.issuer));
+      if (!emissor) break;
+      ordenada.push(emissor);
+      atual = emissor;
+    }
+    const cadeia = ordenada.filter((c) => nome(c.issuer) !== nome(c.subject) || c === cert);
+    // Chave em PKCS#8 ("BEGIN PRIVATE KEY"): o cliente TLS da Edge
+    // (rustls) nem sempre apresenta a chave PKCS#1 do forge.
+    let privateKeyPem = forge.pki.privateKeyToPem(key);
+    try {
+      const pkcs8 = forge.pki.wrapRsaPrivateKey(forge.pki.privateKeyToAsn1(key));
+      privateKeyPem = forge.pem.encode({ type: 'PRIVATE KEY', body: forge.asn1.toDer(pkcs8).getBytes() });
+    } catch { /* mantém PKCS#1 */ }
     return {
       pfx,
       passphrase,
-      privateKeyPem: forge.pki.privateKeyToPem(key),
+      privateKeyPem,
       certificatePem: forge.pki.certificateToPem(cert),
-      chainPem: [cert, ...certs.filter((c) => c !== cert)]
-        .map((c) => forge.pki.certificateToPem(c)).join(''),
+      chainPem: cadeia.map((c) => forge.pki.certificateToPem(c)).join(''),
     };
   } catch {
     return null;
@@ -402,8 +424,81 @@ export async function sefinRequest(
   // com certificado/chave em PEM. Fora da Edge (Node), segue o
   // node:https com pfx de sempre.
   const deno = (globalThis as unknown as {
-    Deno?: { createHttpClient?: (opts: { cert: string; key: string; http1: boolean; http2: boolean }) => { close(): void } };
+    Deno?: {
+      createHttpClient?: (opts: { cert: string; key: string; http1: boolean; http2: boolean }) => { close(): void };
+      connectTls?: (opts: Record<string, unknown>) => Promise<{
+        write(b: Uint8Array): Promise<number>;
+        read(b: Uint8Array): Promise<number | null>;
+        close(): void;
+      }>;
+    };
   }).Deno;
+  // Transporte direto: socket TLS do Deno (mTLS + ALPN http/1.1 +
+  // SNI do host) e HTTP/1.1 manual. O cliente fetch/hyper da Edge
+  // tomava "Connection reset by peer" da Sefin mesmo forçando
+  // HTTP/1.1 (02/01/2027); o caminho Node antigo (OpenSSL) falava.
+  if (deno?.connectTls) {
+    try {
+      const u = new URL(url);
+      const conn = await deno.connectTls({
+        hostname: u.hostname,
+        port: 443,
+        cert: cert.chainPem || cert.certificatePem,
+        key: cert.privateKeyPem,
+        alpnProtocols: ['http/1.1'],
+      });
+      try {
+        const head = [
+          `${method} ${u.pathname + u.search} HTTP/1.1`,
+          `Host: ${u.hostname}`,
+          'Content-Type: application/json',
+          'Accept: application/json',
+          'User-Agent: KactusPDV/1.0',
+          `Content-Length: ${Buffer.byteLength(payload)}`,
+          'Connection: close',
+          '',
+          '',
+        ].join('\r\n');
+        const reqBytes = Buffer.concat([Buffer.from(head, 'utf8'), Buffer.from(payload, 'utf8')]);
+        let sent = 0;
+        while (sent < reqBytes.length) sent += await conn.write(reqBytes.subarray(sent));
+        const chunks: Buffer[] = [];
+        const buf = new Uint8Array(16384);
+        const deadline = Date.now() + 60_000;
+        for (;;) {
+          if (Date.now() > deadline) throw new Error('timeout lendo resposta da Sefin');
+          const n = await conn.read(buf);
+          if (n === null) break;
+          chunks.push(Buffer.from(buf.subarray(0, n)));
+        }
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const sep = raw.indexOf('\r\n\r\n');
+        if (sep < 0) throw new Error('resposta da Sefin sem cabeçalho HTTP');
+        const status = Number((raw.slice(0, sep).match(/HTTP\/1\.[01] (\d{3})/) || [])[1] || 0);
+        let bodyText = raw.slice(sep + 4);
+        if (/transfer-encoding:\s*chunked/i.test(raw.slice(0, sep))) {
+          let out = '';
+          let rest = bodyText;
+          for (;;) {
+            const eol = rest.indexOf('\r\n');
+            if (eol < 0) break;
+            const size = parseInt(rest.slice(0, eol), 16);
+            if (!size) break;
+            out += rest.slice(eol + 2, eol + 2 + size);
+            rest = rest.slice(eol + 2 + size + 2);
+          }
+          bodyText = out;
+        }
+        let json: Record<string, unknown> | null = null;
+        try { json = bodyText ? (JSON.parse(bodyText) as Record<string, unknown>) : null; } catch { json = null; }
+        return { status, json, networkError: false };
+      } finally {
+        try { conn.close(); } catch { /* já fechado */ }
+      }
+    } catch (e) {
+      return { status: 0, json: null, networkError: true, error: String(e instanceof Error ? e.message : e).slice(0, 200) };
+    }
+  }
   if (deno?.createHttpClient) {
     let client: { close(): void } | undefined;
     try {
