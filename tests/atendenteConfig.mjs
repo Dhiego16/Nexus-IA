@@ -16,7 +16,7 @@ assert.equal(ra.attendantNoticesRole('caixa'), true);
 assert.equal(ra.attendantNoticesRole('admin'), false, 'Dono sem lista/selinho de avisos');
 assert.equal(ra.settingsOnlyRole('tecnico'), true);
 assert.equal(ra.settingsOnlyRole('admin'), false, 'Dono mantém Avisos e configurações');
-assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Avisos pendentes');
+assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Avisos');
 assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'admin'), 'Avisos e configurações');
 assert.equal(ra.shortTabLabelForRole('notices', 'Avisos', 'caixa'), 'Avisos');
 
@@ -26,7 +26,10 @@ assert.match(app, /settingsOnlyRole\(user\.role\) \? <TechnicianSettings/, 'téc
 assert.match(app, /user\.role === 'caixa' && <StatusToasts/, 'toast de OS só da atendente');
 assert.match(app, /id === 'notices' && attendantNoticesRole\(user\.role\)[\s\S]{0,120}status === 'pendente'/, 'selinho de pendentes só da atendente');
 const att = fs.readFileSync('src/components/AttendantNotices.tsx', 'utf8');
-assert.match(att, /status === 'pendente'/);
+assert.match(att, /\[\.\.\.db\.notifications\]/, 'lista completa: pendente, enviado e descartado');
+assert.doesNotMatch(att, /\.filter\(\(n\) => n\.status === 'pendente'\)\s*\.sort/, 'sem filtrar só pendentes na lista');
+assert.match(att, /pill amber[\s\S]*pill green[\s\S]*pill gray/, 'selo de estado igual era antes');
+assert.match(att, /status === 'pendente'/, 'contagem de pendentes continua');
 assert.doesNotMatch(att, /Descartar|Editar|update\(/, 'lista da atendente é somente leitura');
 assert.match(att, /TechnicianSettings/, 'trocar a própria senha continua na tela');
 // Fila offline da atendente não gera diff que o servidor barra:

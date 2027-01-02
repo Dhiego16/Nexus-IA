@@ -18,7 +18,7 @@ for (const t of ['dashboard', 'pos', 'cash', 'stock', 'customers', 'subscription
   assert.equal(ra.tabAllowedForRole(t, 'caixa'), true);
 }
 assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'tecnico'), 'Configurações');
-assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Avisos pendentes'); // atendente vê pendentes (02/01/2027)
+assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Avisos'); // atendente vê pendentes (02/01/2027)
 assert.equal(ra.shortTabLabelForRole('notices', 'Avisos', 'tecnico'), 'Config.');
 
 const app = fs.readFileSync('src/App.tsx', 'utf8');

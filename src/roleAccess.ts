@@ -2,8 +2,9 @@
  * Acesso por função:
  * - Técnico (31/12/2026): só Ordens de serviço, Compatibilidade e
  *   Configurações básicas (trocar a própria senha).
- * - Atendente (02/01/2027): vê os avisos pendentes aguardando envio
- *   (lista e selinho no menu, somente leitura) e troca a própria
+ * - Atendente (02/01/2027): vê a lista completa de avisos
+ *   (pendente, enviado e descartado, igual era antes; selinho no
+ *   menu só dos pendentes, somente leitura) e troca a própria
  *   senha. Não muda modelo de mensagem automática, não vê os Dados
  *   da loja completos, não apaga registros; editar/descartar aviso
  *   e gravar configuração/dados da loja são barrados no servidor
@@ -28,7 +29,7 @@ export function settingsOnlyRole(role: string): boolean {
   return role === 'tecnico';
 }
 
-/** Atendente vê avisos pendentes (somente leitura) na aba 'notices'. */
+/** Atendente vê a lista completa de avisos (somente leitura). */
 export function attendantNoticesRole(role: string): boolean {
   return role === 'caixa';
 }
@@ -36,7 +37,7 @@ export function attendantNoticesRole(role: string): boolean {
 /** Rótulo da aba 'notices': só o Dono vê "Avisos e configurações". */
 export function tabLabelForRole(tab: string, label: string, role: string): string {
   if (tab === 'notices' && settingsOnlyRole(role)) return 'Configurações';
-  if (tab === 'notices' && attendantNoticesRole(role)) return 'Avisos pendentes';
+  if (tab === 'notices' && attendantNoticesRole(role)) return 'Avisos';
   return label;
 }
 
