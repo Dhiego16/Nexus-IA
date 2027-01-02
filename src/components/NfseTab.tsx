@@ -50,6 +50,10 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
   const [state, setState] = useState<NfseServerState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  // Trava anti-martelo das provas (02/01/2027): depois de um toque,
+  // o botão descansa 90s — a Sefin de homologação derrubava a
+  // conexão e cada toque consumia prova nova.
+  const [provasDescansoAte, setProvasDescansoAte] = useState(0);
   const [filter, setFilter] = useState<Filter>('pendentes');
   const [search, setSearch] = useState('');
   const [env, setEnv] = useState<'producao' | 'homologacao'>(cfg.environment);
@@ -329,6 +333,7 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
     );
     if (!ok) return;
     setBusy('provas');
+    setProvasDescansoAte(Date.now() + 90_000);
     setError('');
     try {
       const resultados: string[] = [];
@@ -389,8 +394,8 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
             (teste, sem validade fiscal), até você aprovar a prova do DANFSe.
             {user.role === 'admin' && cfg.environment === 'homologacao' && (
               <div className="actions" style={{ justifyContent: 'center' }}>
-                <button className="btn" disabled={busy === 'provas'} onClick={() => void emitirProvas()}>
-                  {busy === 'provas' ? 'Emitindo provas…' : 'Emitir provas de homologação (sem e com retenção)'}
+                <button className="btn" disabled={busy === 'provas' || Date.now() < provasDescansoAte} onClick={() => void emitirProvas()}>
+                  {busy === 'provas' ? 'Emitindo provas…' : Date.now() < provasDescansoAte ? 'Provas descansando (90s)…' : 'Emitir provas de homologação (sem e com retenção)'}
                 </button>
               </div>
             )}

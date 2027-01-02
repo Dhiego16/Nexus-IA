@@ -1038,3 +1038,20 @@ console.log(`nfse: ${n} testes ok`);
   assert.match(tab, /todasPresas/);
   assert.match(tab, /nenhuma OS nova será consumida/);
 }
+
+await t('rota local: token curto amarrado à nota, certificado só no localFetch', async () => {
+  const api = readFileSync('api/nfse.ts', 'utf8');
+  assert.match(api, /localJobToken/);
+  assert.match(api, /verifyLocalJobToken/);
+  assert.match(api, /action === 'localFetch' \|\| earlyAction === 'localResult'|earlyAction === 'localFetch'/);
+  assert.match(api, /body\.viaLocal === true/);
+  // Certificado/chave só saem no localFetch (programinha), nunca na
+  // resposta do emit para o navegador.
+  const emitLocal = api.slice(api.indexOf('body.viaLocal === true'));
+  assert.doesNotMatch(emitLocal.slice(0, 600), /privateKeyPem|certChainPem/);
+  const front2 = readFileSync('src/nfse.ts', 'utf8');
+  assert.match(front2, /\/nfse-local/);
+  assert.doesNotMatch(front2, /privateKeyPem|certChainPem/);
+  const tab2 = readFileSync('src/components/NfseTab.tsx', 'utf8');
+  assert.match(tab2, /provasDescansoAte/);
+});

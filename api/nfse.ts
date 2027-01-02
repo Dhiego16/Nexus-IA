@@ -11,7 +11,7 @@
 // Idempotência: uma nota viva por OS+ambiente (índice único), número
 // da DPS reservado antes do envio e reusado em retry — clique duplo
 // ou timeout nunca emite duas notas.
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { bearerToken, readJsonBody, send, type ApiRequest, type ApiResponse } from './_lib/http.js';
 import { resolveBackend } from './_lib/backend.js';
 import {
@@ -94,6 +94,34 @@ function saoPauloNow(now = new Date()): { issuedAt: string; today: string } {
 }
 
 /** Data válida YYYY-MM-DD de verdade (sem 31/02). */
+// Rota local (02/01/2027): a Sefin derruba o mTLS da Edge (reset em
+// todas as variações). O servidor prepara a DPS assinada e entrega um
+// token curto (5 min, HMAC) amarrado à nota; o programinha do PC da
+// loja troca o token pelo material do certificado DIRETO com o
+// servidor (nunca passa pelo navegador) e faz o mTLS em Node, como
+// no caminho antigo que funcionava. Replay dentro da janela só
+// consulta/reposta a MESMA DPS (idempotente na Sefin).
+function localJobToken(env: Record<string, string | undefined>, invoiceId: string, environment: string): string | null {
+  const secret = (env.NFSE_CERT_ENCRYPTION_KEY || '').trim();
+  if (!secret) return null;
+  const payload = Buffer.from(JSON.stringify({ i: invoiceId, e: environment, exp: Date.now() + 5 * 60_000 })).toString('base64url');
+  const sig = createHmac('sha256', secret).update(`nfse-local.${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+function verifyLocalJobToken(env: Record<string, string | undefined>, token: string): { i: string; e: string } | null {
+  const secret = (env.NFSE_CERT_ENCRYPTION_KEY || '').trim();
+  const [payload, sig] = String(token || '').split('.');
+  if (!secret || !payload || !sig) return null;
+  const expected = createHmac('sha256', secret).update(`nfse-local.${payload}`).digest('base64url');
+  const a = Buffer.from(sig); const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { i?: string; e?: string; exp?: number };
+    if (!data.i || !data.e || !data.exp || data.exp < Date.now()) return null;
+    return { i: data.i, e: data.e };
+  } catch { return null; }
+}
+
 function validDay(v: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T12:00:00Z`);
@@ -161,6 +189,72 @@ export function createNfseHandler(
   return async (req: ApiRequest, res: ApiResponse): Promise<void> => {
     if (req.method !== 'POST') return send(res, 405, { error: 'Método não permitido.' });
     if (!deps) return send(res, 503, { error: SUPABASE_MISSING_ERROR });
+    // Ações da rota local: sem JWT da equipe, só o token curto do job
+    // (quem chama é o programinha do PC da loja, direto no servidor).
+    const earlyBody = readJsonBody(req);
+    const earlyAction = str(earlyBody.action);
+    if (earlyAction === 'localFetch' || earlyAction === 'localResult') {
+      const job = verifyLocalJobToken(env, str(earlyBody.jobToken));
+      if (!job) return send(res, 401, { error: 'Token da rota local inválido ou vencido. Toque em emitir de novo.' });
+      try {
+        const rows = (await deps.rest(`nfse_invoices?id=eq.${encodeURIComponent(job.i)}`)) as Row[];
+        const invoice = Array.isArray(rows) ? rows[0] : undefined;
+        if (!invoice || str(invoice.environment) !== job.e) {
+          return send(res, 404, { error: 'Nota do job local não encontrada.' });
+        }
+        if (earlyAction === 'localFetch') {
+          const settingsRows = (await deps.rest('settings?id=eq.1&select=cnpj')) as Row[];
+          const cnpjLocal = str(settingsRows?.[0]?.cnpj).replace(/\D/g, '');
+          let certLocal = null as ReturnType<typeof certificateFromEnv>;
+          try {
+            const certRows = (await deps.rest('nfse_certificate?id=eq.1&select=*')) as Row[];
+            certLocal = certificateFromStored(env, Array.isArray(certRows) ? (certRows[0] as StoredCertificateRow) : undefined, cnpjLocal);
+          } catch { certLocal = null; }
+          certLocal = certLocal || certificateFromEnv(env);
+          if (!certLocal) return send(res, 400, { error: 'Certificado A1 não instalado no servidor.' });
+          if (!str(invoice.dps_xml) || !str(invoice.dps_id)) {
+            return send(res, 400, { error: 'DPS ainda não preparada pelo servidor.' });
+          }
+          return send(res, 200, {
+            environment: job.e,
+            dpsId: str(invoice.dps_id),
+            jaEnviando: str(invoice.status) === 'enviando',
+            dpsXmlGZipB64: gzipB64(str(invoice.dps_xml)),
+            certChainPem: certLocal.chainPem || certLocal.certificatePem,
+            privateKeyPem: certLocal.privateKeyPem,
+          });
+        }
+        // localResult: o programinha devolve o que a Sefin respondeu.
+        const result = (earlyBody.result || {}) as Row;
+        const patch: Row = { updated_at: new Date().toISOString() };
+        if (str(result.nfseXmlGZipB64)) {
+          const xml = gunzipB64(str(result.nfseXmlGZipB64));
+          Object.assign(patch, {
+            status: 'autorizada', access_key: str(result.chaveAcesso),
+            nfse_number: nfseNumberFromXml(xml), nfse_xml: xml,
+            rejection: '', authorized_at: new Date().toISOString(),
+          });
+        } else if (num(result.status) >= 400 && num(result.status) < 500 && result.json) {
+          const rej = sefinErrorText(result.json as Record<string, unknown>, num(result.status));
+          const history = str(invoice.rejection);
+          Object.assign(patch, {
+            status: 'rejeitada',
+            rejection: history ? `${history}\nNova tentativa rejeitada: ${rej}` : rej,
+          });
+        } else {
+          Object.assign(patch, {
+            status: 'enviando',
+            rejection: `A Sefin não respondeu com certeza se a nota saiu. Não emita outra: toque em Consultar/reenviar mesma DPS que o PDV consulta/reusa a mesma DPS. (detalhe: rota local pelo PC da loja — ${str(result.error) || `Sefin respondeu ${num(result.status)}`}; consulta da DPS: ${str(result.consult) || 'sem resposta'})`,
+          });
+        }
+        const doneRows = (await deps.rest(`nfse_invoices?id=eq.${encodeURIComponent(job.i)}`, {
+          method: 'PATCH', prefer: 'return=representation', body: patch,
+        })) as Row[];
+        return send(res, 200, { invoice: publicInvoice(doneRows[0]) });
+      } catch (e) {
+        return send(res, 500, { error: dbErrorMessage(e) });
+      }
+    }
     const token = bearerToken(req);
     const claims = token ? verifyStaffJwt(deps, token) : null;
     if (!claims) return send(res, 401, { error: 'Não autorizado.' });
@@ -695,7 +789,7 @@ export function createNfseHandler(
         // Nota presa em "enviando": consulta a mesma DPS ANTES de
         // reenviar. Se a Sefin já autorizou, fecha sem novo POST;
         // se não achou, reusa o mesmo número no reenvio abaixo.
-        if (jaEnviando) {
+        if (jaEnviando && body.viaLocal !== true) {
           const consult = await sefin(
             cfg.environment, 'GET', `/dps/${id.replace(/^DPS/, '')}`, cert,
           );
@@ -723,6 +817,20 @@ export function createNfseHandler(
           body: { dps_id: id, dps_xml: signedXml, updated_at: new Date().toISOString() },
         });
 
+        // Rota local: DPS assinada guardada, quem fala com a Sefin é
+        // o programinha do PC da loja (token curto, sem certificado
+        // passar pelo navegador).
+        if (body.viaLocal === true) {
+          const jobToken = localJobToken(env, str(invoice.id), cfg.environment);
+          if (!jobToken) {
+            return send(res, 500, { error: 'Rota local indisponível no servidor (chave de criptografia ausente).' });
+          }
+          const heldLocal = await finishEarly({ status: 'enviando' });
+          return send(res, 200, {
+            invoice: publicInvoice(heldLocal),
+            localJob: { token: jobToken, environment: cfg.environment, dpsId: id },
+          });
+        }
         const result = await sefin(cfg.environment, 'POST', '/nfse', cert, {
           dpsXmlGZipB64: gzipB64(signedXml),
         });

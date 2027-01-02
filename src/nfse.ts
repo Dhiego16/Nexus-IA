@@ -9,6 +9,7 @@
 import type { Customer, Product, ServiceOrder, Settings } from './types';
 import { brl, formatCpfCnpj, isValidCpfCnpj } from './store';
 import { getIdToken } from './cloud';
+import { chamar, loadWhatsappConfig } from './whatsappLocal';
 import { qrSvg } from './qr';
 
 export type { FiscalConfig, NfseEnvironment, NfseRegime, NfseStatus } from './fiscalConfig';
@@ -288,6 +289,38 @@ export async function nfseSaveDraft(
 export async function nfseEmit(
   orderId: string, draft: NfseDraftInput,
 ): Promise<NfseInvoice> {
+  // Rota local (02/01/2027): a Sefin derruba o mTLS do servidor na
+  // nuvem; quem fala com ela é o programinha do PC da loja. O
+  // servidor prepara a DPS assinada e devolve um token curto; o
+  // navegador só entrega o token ao programinha (certificado nunca
+  // passa por aqui). Sem programinha configurado/alcançável neste
+  // aparelho, cai na rota do servidor como antes.
+  const cfgLocal = loadWhatsappConfig();
+  if (cfgLocal.ativo && cfgLocal.chave) {
+    try {
+      const prep = await nfseCall({ action: 'emit', orderId, draft, viaLocal: true });
+      const job = prep.localJob as { token?: string } | undefined;
+      if (job?.token) {
+        const res = await chamar(cfgLocal, '/nfse-local', {
+          method: 'POST',
+          body: JSON.stringify({ apiBase: window.location.origin, jobToken: job.token }),
+        }, 120_000);
+        const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (res.ok && data.invoice) return data.invoice as NfseInvoice;
+        throw new Error(typeof data.erro === 'string' ? data.erro
+          : 'O programinha do PC não conseguiu falar com a Sefin. A nota ficou em enviando; toque em Consultar/reenviar mesma DPS com o programa aberto.');
+      }
+      return prep.invoice as NfseInvoice;
+    } catch (e) {
+      // Programinha fora do ar neste aparelho (ex.: celular): rota do
+      // servidor. Erro já com DPS preparada não reemite por aqui.
+      if (e instanceof TypeError) {
+        const data = await nfseCall({ action: 'emit', orderId, draft });
+        return data.invoice as NfseInvoice;
+      }
+      throw e;
+    }
+  }
   const data = await nfseCall({ action: 'emit', orderId, draft });
   return data.invoice as NfseInvoice;
 }
