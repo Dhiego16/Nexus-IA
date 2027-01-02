@@ -122,6 +122,8 @@ export interface CertificateMaterial {
   passphrase: string;
   privateKeyPem: string;
   certificatePem: string;
+  /** Folha + cadeia em PEM, para o mTLS do runtime Deno (Edge). */
+  chainPem?: string;
 }
 
 export function certificateFromEnv(
@@ -138,13 +140,20 @@ export function certificateFromEnv(
     const keyBags = pkcs12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] || [];
     const certBags = pkcs12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || [];
     const key = keyBags.find((b) => b.key)?.key;
-    const cert = certBags.find((b) => b.cert)?.cert;
+    const certs = certBags.map((b) => b.cert).filter(Boolean) as forge.pki.Certificate[];
+    const cert = certs.find((c) => {
+      const pub = c.publicKey as unknown as { n?: { toString(radix: number): string } };
+      const priv = key as unknown as { n?: { toString(radix: number): string } } | undefined;
+      return Boolean(pub?.n && priv?.n && pub.n.toString(16) === priv.n.toString(16));
+    }) || certs[0];
     if (!key || !cert) return null;
     return {
       pfx,
       passphrase,
       privateKeyPem: forge.pki.privateKeyToPem(key),
       certificatePem: forge.pki.certificateToPem(cert),
+      chainPem: [cert, ...certs.filter((c) => c !== cert)]
+        .map((c) => forge.pki.certificateToPem(c)).join(''),
     };
   } catch {
     return null;
@@ -376,20 +385,54 @@ export interface SefinResult {
 }
 
 /** POST/GET na Sefin Nacional com mTLS do A1. Nunca loga corpo/XML. */
-export function sefinRequest(
+export async function sefinRequest(
   env: NfseEnvName,
   method: 'POST' | 'GET' | 'HEAD',
   path: string,
   cert: CertificateMaterial,
   body?: Record<string, unknown>,
 ): Promise<SefinResult> {
-  const url = new URL(nfseBaseUrl(env) + path);
+  const url = nfseBaseUrl(env) + path;
   const payload = body ? JSON.stringify(body) : '';
+  // Na Edge Function (Deno) o node:https com pfx quebra o isolate
+  // ("Bad file descriptor", 503 genérico e nota presa em "enviando",
+  // 02/01/2027). O caminho certo lá é o cliente HTTP nativo do Deno
+  // com certificado/chave em PEM. Fora da Edge (Node), segue o
+  // node:https com pfx de sempre.
+  const deno = (globalThis as unknown as {
+    Deno?: { createHttpClient?: (opts: { cert: string; key: string }) => { close(): void } };
+  }).Deno;
+  if (deno?.createHttpClient) {
+    let client: { close(): void } | undefined;
+    try {
+      client = deno.createHttpClient({
+        cert: cert.chainPem || cert.certificatePem,
+        key: cert.privateKeyPem,
+      });
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        ...(payload ? { body: payload } : {}),
+        signal: AbortSignal.timeout(60_000),
+        // @ts-expect-error client é extensão do fetch do Deno
+        client,
+      });
+      const text = await res.text();
+      let json: Record<string, unknown> | null = null;
+      try { json = text ? (JSON.parse(text) as Record<string, unknown>) : null; } catch { json = null; }
+      return { status: res.status, json, networkError: false };
+    } catch {
+      return { status: 0, json: null, networkError: true };
+    } finally {
+      try { client?.close(); } catch { /* já fechado */ }
+    }
+  }
+  const parsed = new URL(url);
   return new Promise((resolve) => {
     const req = httpsRequest(
       {
-        hostname: url.hostname,
-        path: url.pathname + url.search,
+        hostname: parsed.hostname,
+        path: parsed.pathname + parsed.search,
         method,
         pfx: cert.pfx,
         passphrase: cert.passphrase,

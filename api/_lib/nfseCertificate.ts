@@ -288,6 +288,7 @@ export function validateCertificate(
       passphrase,
       privateKeyPem: forge.pki.privateKeyToPem(key),
       certificatePem: forge.pki.certificateToPem(leaf),
+      chainPem: [leaf, ...chain].map((c) => forge.pki.certificateToPem(c)).join(''),
     },
   };
 }

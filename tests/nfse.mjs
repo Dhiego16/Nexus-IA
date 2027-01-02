@@ -943,3 +943,35 @@ console.log(`nfse: ${n} testes ok`);
   assert.doesNotMatch(orders, /conferir a nota fiscal desta OS agora\. Tente de novo com internet/);
   assert.match(orders, /servidor de notas não respondeu/);
 }
+
+// Regressão 02/01/2027: na Edge (Deno), node:https com pfx quebrava o
+// isolate ("Bad file descriptor", 503, nota presa em "enviando").
+// Com Deno.createHttpClient presente, o envio tem que ir pelo cliente
+// nativo com cert/cadeia e chave em PEM, sem tocar no node:https.
+{
+  const seen = {};
+  const realFetch = globalThis.fetch;
+  globalThis.Deno = {
+    createHttpClient: (opts) => { seen.opts = opts; return { close() { seen.closed = true; } }; },
+  };
+  globalThis.fetch = async (url, init) => {
+    seen.url = url; seen.init = init;
+    return { status: 201, text: async () => JSON.stringify({ chaveAcesso: 'x' }) };
+  };
+  try {
+    const r = await server.sefinRequest('homologacao', 'POST', '/nfse', {
+      pfx: Buffer.alloc(0), passphrase: 'x',
+      privateKeyPem: 'KEY-PEM', certificatePem: 'LEAF-PEM', chainPem: 'LEAF+CHAIN-PEM',
+    }, { dpsXmlGZipB64: 'abc' });
+    assert.equal(r.status, 201);
+    assert.equal(r.networkError, false);
+    assert.equal(seen.opts.cert, 'LEAF+CHAIN-PEM');
+    assert.equal(seen.opts.key, 'KEY-PEM');
+    assert.ok(seen.init.client);
+    assert.equal(seen.closed, true);
+    assert.match(seen.url, /producaorestrita/);
+  } finally {
+    delete globalThis.Deno;
+    globalThis.fetch = realFetch;
+  }
+}
