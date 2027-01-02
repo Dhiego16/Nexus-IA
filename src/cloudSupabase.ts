@@ -879,6 +879,22 @@ export async function lerHeartbeatWhatsapp(): Promise<SenderHeartbeat | null> {
   }
 }
 
+/** Números livres de OS manual excluída (fila do servidor): a
+ * importação do SHOficina vence esses números (OS 10544, 02/01/2027).
+ * Erro/offline devolve lista vazia — a sincronização segue como antes
+ * e tenta de novo no próximo ciclo. */
+export async function listarNumerosLivresOs(): Promise<number[]> {
+  const sb = activeHandle ? ensureClient() : null;
+  if (!sb || !accessToken) return [];
+  try {
+    const { data, error } = await sb.rpc('free_order_numbers_for_import');
+    if (error || !Array.isArray(data)) return [];
+    return data.filter((n): n is number => typeof n === 'number');
+  } catch {
+    return [];
+  }
+}
+
 export function reserveOrderNumber(localValue: number, localEpoch = 0): Promise<number | null> {
   return activeHandle ? activeHandle.reserveNumber('order', localValue, localEpoch) : Promise.resolve(null);
 }

@@ -389,3 +389,42 @@ t('aparelho: entra uma vez, segunda sincronização 0 novos/0 conflitos, apagado
 });
 
 console.log(`\n${n} testes da sincronização do SHOficina verdes.`);
+
+t('número livre de manual excluída: OS real do SHOficina entra mesmo com baseline (10544)', () => {
+  // Caso 02/01/2027: 10544 foi teste manual excluído (número na fila
+  // de livres) e a sincronização já tinha baseline da OS real, então
+  // a trava anti-ressurreição pulava ela para sempre.
+  const p = clone(pacote);
+  p.ordens = [{ ...clone(pacote.ordens[0]), legacyId: '10544', legacyCustomerId: '1', entrada: '2027-01-02', saida: '' }];
+  const estadoComBaseline = { ...estado, 'os:10544': { shof: 'x', pdv: 'y' } };
+  // Sem número livre: continua sem ressuscitar.
+  const sem = shof.mergeShofSync(clone(base), clone(p), estadoComBaseline, opts);
+  assert.ok(!sem.orders.some((o) => o.number === 10544));
+  // Com o número na fila de livres: importação vence e entra uma só.
+  const com = shof.mergeShofSync(clone(base), clone(p), estadoComBaseline,
+    { ...opts, numerosLivres: new Set([10544]) });
+  assert.equal(com.orders.filter((o) => o.number === 10544).length, 1);
+  assert.equal(com.orders.find((o) => o.number === 10544).legacyId, '10544');
+  assert.equal(com.stats.osNovas, 1);
+  assert.equal(com.stats.conflitos, 0);
+});
+
+t('número ocupado por OS manual: não duplica, conflita e não grava baseline', () => {
+  const p = clone(pacote);
+  p.ordens = [{ ...clone(pacote.ordens[0]), legacyId: '10544', legacyCustomerId: '1', entrada: '2027-01-02', saida: '' }];
+  const db = clone(base);
+  db.orders.push({ ...clone(base.orders[0]), id: 'manual-teste', number: 10544, legacyId: undefined });
+  const r = shof.mergeShofSync(db, clone(p), estado, opts);
+  assert.equal(r.orders.filter((o) => o.number === 10544).length, 1);
+  assert.equal(r.orders.find((o) => o.number === 10544).id, 'manual-teste');
+  assert.equal(r.stats.osNovas, 0);
+  assert.equal(r.stats.conflitos, 1);
+  assert.ok(!r.novoEstado['os:10544'], 'sem baseline: próxima passada tenta de novo');
+  // Manual excluída (número livre): a real entra na passada seguinte.
+  const db2 = clone(r);
+  db2.orders = db2.orders.filter((o) => o.id !== 'manual-teste');
+  const r2 = shof.mergeShofSync(db2, clone(p), r.novoEstado,
+    { ...opts, numerosLivres: new Set([10544]) });
+  assert.equal(r2.orders.filter((o) => o.number === 10544).length, 1);
+  assert.equal(r2.orders.find((o) => o.number === 10544).legacyId, '10544');
+});

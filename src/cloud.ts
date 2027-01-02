@@ -24,6 +24,7 @@ interface CloudModule {
   getIdToken(): Promise<string | null>;
   signOutCloud(): Promise<void>;
   fetchOrderPhotos(orderId: string): Promise<OrderPhoto[] | null>;
+  listarNumerosLivresOs(): Promise<number[]>;
   reserveOrderNumber(localValue: number, localEpoch?: number): Promise<number | null>;
   reserveSaleNumber(localValue: number, localEpoch?: number): Promise<number | null>;
   reserveDeviceSaleNumber(localValue: number, localEpoch?: number): Promise<number | null>;
@@ -100,6 +101,16 @@ export async function fetchOrderPhotos(orderId: string): Promise<OrderPhoto[] | 
     return m.fetchOrderPhotos(orderId);
   } catch {
     return null;
+  }
+}
+
+/** Números livres de OS manual excluída: importação do SHOficina vence. */
+export async function listarNumerosLivresOs(): Promise<number[]> {
+  try {
+    const m = await loadModule();
+    return m.listarNumerosLivresOs();
+  } catch {
+    return [];
   }
 }
 

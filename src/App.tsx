@@ -51,7 +51,8 @@ import {
   unitvPacote, unitvPendente, unitvStatus,
 } from './unitvSync';
 import {
-  claimNotification, getIdToken, heartbeatWhatsappSender, registrarBloqueioWhatsapp,
+  claimNotification, getIdToken, heartbeatWhatsappSender, listarNumerosLivresOs,
+  registrarBloqueioWhatsapp,
 } from './cloud';
 import {
   closureHoldsAutoNotice, planUnitvNotices, refreshUnitvNoticeMessages,
@@ -449,8 +450,13 @@ export default function App() {
         // Mescla e gravação sem espera no meio: o resultado parte do
         // banco atual deste aparelho, incluindo o que acabou de entrar.
         const atual = dbRef.current;
+        // Número livre de OS manual excluída não barra a importação:
+        // a OS real do SHOficina com esse número entra (10544).
+        const numerosLivres = new Set(await listarNumerosLivresOs());
+        if (!vivo) return;
         const resultado = mergeShofSync(atual, pacote, resposta.estado || {}, {
           forcar: new Set(resposta.forcar || []),
+          numerosLivres,
         });
         // Aviso ao cliente (30/12/2026): OS recente que cai já com
         // status (aguardando aprovação, em reparo, pronto...) ou que

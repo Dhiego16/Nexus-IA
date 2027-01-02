@@ -503,7 +503,11 @@ export function mergeShofImport(
   // ── OS de 2026 em diante (histórico, sem caixa) ───────────────────
   const orders = db.orders.map((o) => ({ ...o, parts: o.parts.map((x) => ({ ...x })) }));
   const orderByLegacy = new Map<string, ServiceOrder>();
-  for (const o of orders) if (o.legacyId) orderByLegacy.set(o.legacyId, o);
+  const orderByNumber = new Map<number, ServiceOrder>();
+  for (const o of orders) {
+    if (o.legacyId) orderByLegacy.set(o.legacyId, o);
+    if (!orderByNumber.has(o.number)) orderByNumber.set(o.number, o);
+  }
 
   for (const rec of filtrado.ordens) {
     const customerId = customerIdByLegacy.get(rec.legacyCustomerId) || '';
@@ -525,9 +529,14 @@ export function mergeShofImport(
         Object.assign(existing, built, { id: existing.id, photos: existing.photos });
         stats.osAtualizadas += 1;
       }
+    } else if (orderByNumber.has(built.number)) {
+      // Número ocupado por OS manual do PDV (ex.: teste com o número
+      // que o SHOficina depois usou de verdade): não duplica número —
+      // a importação espera a manual sair; aí o número livre é dela.
     } else {
       orders.push(built);
       orderByLegacy.set(rec.legacyId, built);
+      orderByNumber.set(built.number, built);
       stats.osNovas += 1;
     }
   }
@@ -827,11 +836,21 @@ export function mergeShofSync(
   db: Pick<DB, 'customers' | 'products' | 'orders' | 'deviceSales' | 'nextDeviceSaleNumber'>,
   pacote: ShofPacote,
   estado: ShofSyncEstado,
-  opts: { forcar?: Set<string>; today?: string; nowISO?: string; zerarEstoqueSuspeito?: boolean } = {},
+  opts: {
+    forcar?: Set<string>; today?: string; nowISO?: string; zerarEstoqueSuspeito?: boolean;
+    /** Números livres de OS manual excluída (fila do servidor): a
+     * importação do SHOficina vence o número livre — OS real com esse
+     * número entra mesmo se já houver baseline dela (caso OS 10544,
+     * 02/01/2027: teste manual excluído ocupava o número quando a
+     * sincronização passou, e a trava anti-ressurreição pulava a OS
+     * de verdade para sempre). */
+    numerosLivres?: Set<number>;
+  } = {},
 ): ShofSyncResult {
   const today = opts.today || todayISO();
   const nowISO = opts.nowISO || new Date().toISOString();
   const forcar = opts.forcar || new Set<string>();
+  const numerosLivres = opts.numerosLivres || new Set<number>();
   // Filtro 2026 (defesa em profundidade): produto é ignorado sempre e
   // cliente/OS antigos não entram, não atualizam e não geram conflito.
   // opts.zerarEstoqueSuspeito ficou só por compatibilidade.
@@ -952,7 +971,11 @@ export function mergeShofSync(
   // ── OS (histórico, sem caixa) ─────────────────────────────────────
   const orders = db.orders.map((o) => ({ ...o, parts: o.parts.map((x) => ({ ...x })) }));
   const orderByLegacy = new Map<string, ServiceOrder>();
-  for (const o of orders) if (o.legacyId) orderByLegacy.set(o.legacyId, o);
+  const orderByNumber = new Map<number, ServiceOrder>();
+  for (const o of orders) {
+    if (o.legacyId) orderByLegacy.set(o.legacyId, o);
+    if (!orderByNumber.has(o.number)) orderByNumber.set(o.number, o);
+  }
 
   for (const rec of filtrado.ordens) {
     const chave = `os:${rec.legacyId}`;
@@ -1010,14 +1033,33 @@ export function mergeShofSync(
       }
     }
 
-    if (!existing && novoEstado[chave] && !forcar.has(chave)) {
-      // OS já sincronizada e apagada no PDV: não ressuscita.
+    if (!existing && orderByNumber.has(built.number)) {
+      // Número ocupado por OS manual do PDV (ex.: teste que pegou o
+      // número antes de o SHOficina criar a OS de verdade): não
+      // duplica número nem grava baseline — conflito visível, e a
+      // próxima passada tenta de novo. Quando a manual for excluída,
+      // o número entra na fila de livres e a importação vence.
+      registrarConflito({
+        chave, tipo: 'os', legacyId: rec.legacyId,
+        rotulo: `OS antiga nº ${built.number}`,
+        detalhe: 'Número ocupado por OS criada à mão no PDV; a do SHOficina entra quando a manual for excluída.',
+        shofHash, pdvHash: hashEstavel(osCanonPdv(orderByNumber.get(built.number)!)),
+      });
+      delete novoEstado[chave];
+      continue;
+    }
+    if (!existing && novoEstado[chave] && !forcar.has(chave)
+        && !numerosLivres.has(built.number)) {
+      // OS já sincronizada e apagada no PDV: não ressuscita. Exceção:
+      // número livre de OS manual excluída — aí quem foi apagada foi a
+      // manual de teste, não esta; a importação vence e ela entra.
       novoEstado[chave] = { shof: shofHash, pdv: novoEstado[chave].pdv };
       continue;
     }
     if (!existing) {
       orders.push(built);
       orderByLegacy.set(rec.legacyId, built);
+      orderByNumber.set(built.number, built);
       novoEstado[chave] = { shof: shofHash, pdv: hashEstavel(osCanonPdv(built)) };
       stats.osNovas += 1;
       if (status === 'Aguard. aprovação') stats.osAbertasRecentes += 1;
