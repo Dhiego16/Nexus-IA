@@ -433,6 +433,11 @@ export default function App() {
   // ack. Técnico não sincroniza. Gateway fora do ar ou sem backup
   // novo: silêncio total, sem popup.
   const shofSyncRef = useRef(false);
+  // Número livre já tentado nesta sessão: força uma passada da
+  // sincronização mesmo sem arquivo novo do SHOficina (senão a OS
+  // real com número livre, ex. 10544, só entraria na próxima mudança
+  // lá), sem repetir a mescla inteira a cada minuto.
+  const shofLivresTentadosRef = useRef('');
   useEffect(() => {
     if (!user || user.role === 'tecnico') return;
     let vivo = true;
@@ -442,7 +447,18 @@ export default function App() {
       shofSyncRef.current = true;
       try {
         const status = await shofSyncStatus(cfg);
-        if (!vivo || !status.ativo || !status.pendente) return;
+        if (!vivo || !status.ativo) return;
+        // Número livre de OS manual excluída não barra a importação:
+        // a OS real do SHOficina com esse número entra (10544). Sem
+        // arquivo novo pendente, uma passada forçada por sessão traz
+        // essa OS sem esperar a próxima mudança no SHOficina.
+        const numerosLivres = new Set(await listarNumerosLivresOs());
+        if (!vivo) return;
+        const chaveLivres = [...numerosLivres].sort((a, b) => a - b).join(',');
+        const forcarPorNumeroLivre = numerosLivres.size > 0
+          && chaveLivres !== shofLivresTentadosRef.current;
+        if (!status.pendente && !forcarPorNumeroLivre) return;
+        if (forcarPorNumeroLivre) shofLivresTentadosRef.current = chaveLivres;
         const resposta = await shofSyncPacote(cfg);
         if (!vivo || !resposta) return;
         const pacote = parseShofPacote(resposta.pacote);
@@ -450,10 +466,6 @@ export default function App() {
         // Mescla e gravação sem espera no meio: o resultado parte do
         // banco atual deste aparelho, incluindo o que acabou de entrar.
         const atual = dbRef.current;
-        // Número livre de OS manual excluída não barra a importação:
-        // a OS real do SHOficina com esse número entra (10544).
-        const numerosLivres = new Set(await listarNumerosLivresOs());
-        if (!vivo) return;
         const resultado = mergeShofSync(atual, pacote, resposta.estado || {}, {
           forcar: new Set(resposta.forcar || []),
           numerosLivres,
