@@ -23,6 +23,7 @@ const Customers = lazy(() => import('./components/Customers'));
 import Dashboard from './components/Dashboard';
 const CashRegister = lazy(() => import('./components/CashRegister'));
 const Notifications = lazy(() => import('./components/Notifications'));
+const AttendantNotices = lazy(() => import('./components/AttendantNotices'));
 const TechnicianSettings = lazy(() => import('./components/TechnicianSettings'));
 const Compatibility = lazy(() => import('./components/Compatibility'));
 const Subscriptions = lazy(() => import('./components/Subscriptions'));
@@ -33,7 +34,7 @@ import { SkeletonAba } from './components/Skeleton';
 import { PopupHost } from './components/Popup';
 import { StatusToasts } from './components/StatusToasts';
 import { initialTabForRole, type AppTab } from './initialTab';
-import { settingsOnlyRole, shortTabLabelForRole, tabAllowedForRole, tabLabelForRole } from './roleAccess';
+import { attendantNoticesRole, settingsOnlyRole, shortTabLabelForRole, tabAllowedForRole, tabLabelForRole } from './roleAccess';
 import { bottomTabsForRole, visibleTabsForRole } from './menuNav';
 import MenuIcon from './components/MenuIcon';
 import {
@@ -1168,10 +1169,9 @@ export default function App() {
   const nfseBadge = normalizeFiscalConfig(db.settings.fiscal).enabled
     ? nfsePendingCount(db.orders, nfseInvoices, normalizeFiscalConfig(db.settings.fiscal).environment)
     : 0;
-  // Contadores da amostra aprovada: OS prontas e estoque baixo,
-  // além dos que já existiam. Sem selo de avisos pendentes
-  // (02/01/2027): a lista saiu das configurações do Dono e o
-  // contador sem onde ver só confundia; a fila sai sozinha.
+  // Contadores: OS prontas, estoque baixo e os que já existiam.
+  // Selo de avisos pendentes só da atendente (02/01/2027): ela vê a
+  // lista na aba Avisos; o Dono continua sem lista/selinho.
   const badgeFor = (id: Tab) =>
     id === 'orders'
       ? db.orders.filter((o) => o.status === 'Pronto').length
@@ -1181,7 +1181,9 @@ export default function App() {
       ? subsBadge
       : id === 'stock'
         ? db.products.filter((p) => p.stock <= p.minStock && canSeeProduct(p, user.role)).length
-        : 0;
+        : id === 'notices' && attendantNoticesRole(user.role)
+          ? db.notifications.filter((n) => n.status === 'pendente').length
+          : 0;
 
   return (
     <div className="shell">
@@ -1262,7 +1264,7 @@ export default function App() {
         {tab === 'devices' && <DeviceSales db={db} update={update} user={user} />}
         {tab === 'receivables' && <Receivables db={db} update={update} user={user} />}
         {tab === 'nfse' && <NfseTab db={db} user={user} onInvoicesChanged={setNfseInvoices} />}
-        {tab === 'notices' && (settingsOnlyRole(user.role) ? <TechnicianSettings user={user} /> : <Notifications db={db} update={update} user={user} onOwnerSessionsRevoked={logout} />)}
+        {tab === 'notices' && (attendantNoticesRole(user.role) ? <AttendantNotices db={db} user={user} /> : settingsOnlyRole(user.role) ? <TechnicianSettings user={user} /> : <Notifications db={db} update={update} user={user} onOwnerSessionsRevoked={logout} />)}
         </Suspense>
       </main>
       {/* Barrinha inferior flutuante do celular (amostra aprovada em

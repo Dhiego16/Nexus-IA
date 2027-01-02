@@ -61,7 +61,7 @@ assert.match(app, /title=\{tabLabelForRole\(t\.id, t\.label, user\.role\)\}/, 'n
 assert.match(app, /<MenuIcon id=\{t\.id\} \/>/, 'ícone no menu do PC');
 assert.match(app, /<MenuIcon id=\{t\.id\} size=\{22\} \/>/, 'ícone na barrinha do celular');
 assert.match(app, /o\.status === 'Pronto'/, 'contador de OS prontas da amostra');
-assert.doesNotMatch(app, /id === 'notices'[\s\S]{0,120}notifications\.filter/, 'sem selo de avisos pendentes no menu de nenhum login');
+assert.match(app, /id === 'notices' && attendantNoticesRole\(user\.role\)/, 'selo de avisos pendentes só da atendente; Dono sem');
 const notices = fs.readFileSync('src/components/Notifications.tsx', 'utf8');
 assert.doesNotMatch(notices, /aviso aguardando envio|avisos aguardando envio/, 'sem linha de aguardando envio nas configurações do Dono');
 assert.match(app, /'--nav-count': mainBottomTabs\.length \+ 1/, 'lente acompanha o nº de abas do login');

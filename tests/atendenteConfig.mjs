@@ -11,17 +11,24 @@ const out = join(tmpdir(), 'kactus-role-access-atendente-test.mjs');
 buildSync({ entryPoints: ['src/roleAccess.ts'], bundle: true, format: 'esm', platform: 'node', outfile: out });
 const ra = await import(out + '?v=' + Date.now());
 
-assert.equal(ra.settingsOnlyRole('caixa'), true, 'atendente cai em Configurações básicas');
+assert.equal(ra.settingsOnlyRole('caixa'), false, 'atendente vê avisos pendentes');
+assert.equal(ra.attendantNoticesRole('caixa'), true);
+assert.equal(ra.attendantNoticesRole('admin'), false, 'Dono sem lista/selinho de avisos');
 assert.equal(ra.settingsOnlyRole('tecnico'), true);
 assert.equal(ra.settingsOnlyRole('admin'), false, 'Dono mantém Avisos e configurações');
-assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Configurações');
+assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'caixa'), 'Avisos pendentes');
 assert.equal(ra.tabLabelForRole('notices', 'Avisos e configurações', 'admin'), 'Avisos e configurações');
-assert.equal(ra.shortTabLabelForRole('notices', 'Avisos', 'caixa'), 'Config.');
+assert.equal(ra.shortTabLabelForRole('notices', 'Avisos', 'caixa'), 'Avisos');
 
 const app = fs.readFileSync('src/App.tsx', 'utf8');
-assert.match(app, /settingsOnlyRole\(user\.role\) \? <TechnicianSettings/, 'atendente/técnico só senha; Dono vê Notifications');
+assert.match(app, /attendantNoticesRole\(user\.role\) \? <AttendantNotices/, 'atendente vê avisos pendentes');
+assert.match(app, /settingsOnlyRole\(user\.role\) \? <TechnicianSettings/, 'técnico só senha; Dono vê Notifications');
 assert.match(app, /user\.role === 'caixa' && <StatusToasts/, 'toast de OS só da atendente');
-assert.doesNotMatch(app, /id === 'notices'[\s\S]{0,120}notifications\.filter/, 'sem selo de avisos pendentes no menu');
+assert.match(app, /id === 'notices' && attendantNoticesRole\(user\.role\)[\s\S]{0,120}status === 'pendente'/, 'selinho de pendentes só da atendente');
+const att = fs.readFileSync('src/components/AttendantNotices.tsx', 'utf8');
+assert.match(att, /status === 'pendente'/);
+assert.doesNotMatch(att, /Descartar|Editar|update\(/, 'lista da atendente é somente leitura');
+assert.match(att, /TechnicianSettings/, 'trocar a própria senha continua na tela');
 // Fila offline da atendente não gera diff que o servidor barra:
 // descartar/reescrever aviso só no aparelho do Dono.
 assert.match(app, /const velhos = user\?\.role === 'admin' \? staleUnitvNoticeIds/);
