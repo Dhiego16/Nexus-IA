@@ -292,7 +292,14 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
       && i.status === 'autorizada' && i.issRetention === 1);
     type Prova = { orderId: string; retention: number };
     let provas: Prova[];
-    if (rejeitadaRetencao && semRetencaoOk) {
+    // Prova presa em "enviando" (Sefin sem resposta): o botão
+    // consulta/reusa a MESMA DPS dessas OS, nunca consome OS nova
+    // nem duplica prova (02/01/2027, OS 10533/10534).
+    const presas = invoices.filter((i) => i.environment === 'homologacao'
+      && i.status === 'enviando' && orderById.has(i.orderId));
+    if (presas.length) {
+      provas = presas.map((i) => ({ orderId: i.orderId, retention: i.issRetention === 2 ? 2 : 1 }));
+    } else if (rejeitadaRetencao && semRetencaoOk) {
       provas = [{ orderId: rejeitadaRetencao.orderId, retention: 2 }];
     } else {
       const candidatos = semNota
@@ -305,7 +312,9 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
       provas = candidatos.map((o, idx) => ({ orderId: o.id, retention: idx === 1 ? 2 : 1 }));
     }
     const ok = await confirmPopup(
-      provas.length === 1
+      presas.length
+        ? `Consultar/reenviar a mesma DPS das ${presas.length} prova(s) presa(s) em "enviando" (sem duplicar)?`
+        : provas.length === 1
         ? 'Reemitir a prova de homologação COM retenção do ISS pelo tomador (sem validade fiscal), agora com o endereço completo do cliente que o sistema nacional exige?'
         : 'Emitir duas notas de PROVA em homologação (sem validade fiscal), uma sem retenção e uma com retenção do ISS pelo tomador, para conferir o DANFSe?',
       'Emitir provas',

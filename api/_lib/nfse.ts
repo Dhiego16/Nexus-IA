@@ -402,18 +402,28 @@ export async function sefinRequest(
   // com certificado/chave em PEM. Fora da Edge (Node), segue o
   // node:https com pfx de sempre.
   const deno = (globalThis as unknown as {
-    Deno?: { createHttpClient?: (opts: { cert: string; key: string }) => { close(): void } };
+    Deno?: { createHttpClient?: (opts: { cert: string; key: string; http1: boolean; http2: boolean }) => { close(): void } };
   }).Deno;
   if (deno?.createHttpClient) {
     let client: { close(): void } | undefined;
     try {
+      // A Sefin (produção restrita) derruba o stream HTTP/2 do cliente
+      // Deno ("http2 error: stream error received: end", 02/01/2027,
+      // notas presas em "enviando"). Forçar HTTP/1.1 no ALPN.
       client = deno.createHttpClient({
         cert: cert.chainPem || cert.certificatePem,
         key: cert.privateKeyPem,
+        http1: true,
+        http2: false,
       });
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'KactusPDV/1.0',
+          ...(payload ? { 'Content-Length': String(Buffer.byteLength(payload)) } : {}),
+        },
         ...(payload ? { body: payload } : {}),
         signal: AbortSignal.timeout(60_000),
         // @ts-expect-error client é extensão do fetch do Deno

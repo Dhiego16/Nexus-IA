@@ -978,6 +978,10 @@ console.log(`nfse: ${n} testes ok`);
     assert.equal(r.networkError, false);
     assert.equal(seen.opts.cert, 'LEAF+CHAIN-PEM');
     assert.equal(seen.opts.key, 'KEY-PEM');
+    // Sefin derruba HTTP/2 do Deno: cliente tem que forçar HTTP/1.1.
+    assert.equal(seen.opts.http1, true);
+    assert.equal(seen.opts.http2, false);
+    assert.equal(seen.init.headers['Content-Length'], String(Buffer.byteLength(JSON.stringify({ dpsXmlGZipB64: 'abc' }))));
     assert.ok(seen.init.client);
     assert.equal(seen.closed, true);
     assert.match(seen.url, /producaorestrita/);
