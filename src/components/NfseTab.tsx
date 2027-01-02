@@ -17,6 +17,7 @@ import {
   nfseRecentShofClosed,
   nfseInvoiceFor,
   nfseList,
+  NFSE_PROVA_RETENCAO_TOMADOR,
   nfseOperationalInvoices,
   nfseMonthCsv,
   nfseMonthXmls,
@@ -284,16 +285,9 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
     // obrigatório. A prova com retenção usa endereço completo de
     // teste (homologação, sem validade fiscal); a sem retenção vai
     // sem endereço, como na nota manual sem retenção.
-    const enderecoProva = {
-      takerAddress: 'Rua 23, 130', takerDistrict: 'Conjunto Uirapuru',
-      takerCep: '75261208', takerCityCode: '5220454',
-    };
-    // Se a prova com retenção já rejeitou, reemite a mesma OS
-    // (nova tentativa guardada) em vez de consumir outra OS.
-    const rejeitadaRetencao = invoices.find((i) => i.environment === 'homologacao'
-      && i.status === 'rejeitada' && i.issRetention === 2 && orderById.has(i.orderId));
-    const semRetencaoOk = invoices.some((i) => i.environment === 'homologacao'
-      && i.status === 'autorizada' && i.issRetention === 1);
+    // E0244 (02/01/2027): tomador da prova com retenção é CNPJ
+    // real com município batendo no cadastro (ver src/nfse.ts).
+    const enderecoProva = NFSE_PROVA_RETENCAO_TOMADOR;
     type Prova = { orderId: string; retention: number };
     let provas: Prova[];
     // Prova presa em "enviando" (Sefin sem resposta): o botão
@@ -309,10 +303,17 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
     const presas = [1, 2]
       .map((r) => todasPresas.find((i) => (i.issRetention === 2 ? 2 : 1) === r))
       .filter(Boolean) as typeof todasPresas;
-    if (todasPresas.length) {
-      provas = presas.map((i) => ({ orderId: i.orderId, retention: i.issRetention === 2 ? 2 : 1 }));
-    } else if (rejeitadaRetencao && semRetencaoOk) {
+    // Prova sem retenção já autorizada + com retenção rejeitada
+    // (E0244, OS 10533): reemite só a rejeitada, mesma OS, sem
+    // tocar na autorizada nem nas presas antigas.
+    const rejeitadaRetencao = frescas.find((i) => i.environment === 'homologacao'
+      && i.status === 'rejeitada' && i.issRetention === 2 && orderById.has(i.orderId));
+    const semRetencaoOk = frescas.some((i) => i.environment === 'homologacao'
+      && i.status === 'autorizada' && i.issRetention === 1);
+    if (rejeitadaRetencao && semRetencaoOk) {
       provas = [{ orderId: rejeitadaRetencao.orderId, retention: 2 }];
+    } else if (todasPresas.length) {
+      provas = presas.map((i) => ({ orderId: i.orderId, retention: i.issRetention === 2 ? 2 : 1 }));
     } else {
       const candidatos = semNota
         .filter((o) => (customerById.get(o.customerId)?.cpf || '').replace(/\D/g, '').length >= 11)
@@ -324,7 +325,9 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
       provas = candidatos.map((o, idx) => ({ orderId: o.id, retention: idx === 1 ? 2 : 1 }));
     }
     const ok = await confirmPopup(
-      presas.length
+      provas.length === 1 && rejeitadaRetencao && semRetencaoOk
+        ? 'Reemitir só a prova de homologação COM retenção que foi rejeitada (E0244), agora com tomador CNPJ e município batendo no cadastro? A prova sem retenção já autorizada não é tocada.'
+        : presas.length
         ? `Consultar/reenviar a mesma DPS de ${presas.length} prova(s) presa(s) (de ${todasPresas.length} aguardando; nenhuma OS nova será consumida) em "enviando" (sem duplicar)?`
         : provas.length === 1
         ? 'Reemitir a prova de homologação COM retenção do ISS pelo tomador (sem validade fiscal), agora com o endereço completo do cliente que o sistema nacional exige?'
@@ -344,12 +347,7 @@ export default function NfseTab({ db, user, onInvoicesChanged }: {
         const draft = {
           ...base,
           ...(prova.retention === 2
-            ? {
-              ...enderecoProva,
-              // Retenção é do tomador CNPJ: prova com CNPJ de teste.
-              takerName: 'EMPRESA PROVA HOMOLOGACAO',
-              takerDoc: '11222333000181',
-            }
+            ? { ...enderecoProva }
             : { takerAddress: '', takerDistrict: '', takerCep: '' }),
           issRetention: prova.retention,
           serviceAmount: base.serviceAmount > 0 ? base.serviceAmount : 300,

@@ -195,6 +195,21 @@ export function nfseDraftFromOrder(
   };
 }
 
+// Tomador da prova COM retenção em homologação (02/01/2027):
+// E0244 — o município do endereço tem que bater com o cadastro
+// do CNPJ na competência. CNPJ fictício com endereço da loja
+// (Senador Canedo) foi rejeitado. Usa CNPJ real e público cuja
+// matriz é em Brasília/DF (cMun 5300108, CEP do cadastro);
+// prova em homologação não tem validade fiscal.
+export const NFSE_PROVA_RETENCAO_TOMADOR = {
+  takerName: 'BANCO DO BRASIL SA',
+  takerDoc: '00000000000191',
+  takerAddress: 'Quadra SAUN Quadra 5 Bloco B, SN',
+  takerDistrict: 'Asa Norte',
+  takerCep: '70040912',
+  takerCityCode: '5300108',
+};
+
 export function nfseDraftError(draft: NfseDraftInput): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.competenceDate || '')
     || Number.isNaN(Date.parse(draft.competenceDate))) {

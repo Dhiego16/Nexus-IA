@@ -96,6 +96,13 @@ await t('peça do estoque fica fora; avulso e mão de obra são serviço', () =>
   assert.equal(front.nfseDraftError({
     ...comDoc, takerAddress: 'Rua 23, 130', takerDistrict: 'Conjunto Uirapuru', takerCep: '75261208',
   }), null);
+  // E0244 (02/01/2027): tomador da prova com retenção tem CNPJ
+  // real e município do cadastro (Brasília/DF), não fictício.
+  const prova = front.NFSE_PROVA_RETENCAO_TOMADOR;
+  assert.equal(prova.takerDoc, '00000000000191');
+  assert.equal(prova.takerCityCode, '5300108');
+  assert.equal(prova.takerCep, '70040912');
+  assert.equal(front.nfseDraftError({ ...draft, ...prova, issRetention: 2 }), null);
   assert.match(front.nfseDraftError({ ...draft, serviceAmount: 0 }), /valor do serviço/);
   assert.match(front.nfseDraftError({ ...draft, takerDoc: '11111111111' }), /inválido/);
   // Competência = saída/entrega da OS, não o dia de lançar a nota.
