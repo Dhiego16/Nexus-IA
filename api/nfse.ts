@@ -497,13 +497,6 @@ export function createNfseHandler(
             error: 'Confira a prévia: descrição e valor do serviço são obrigatórios, desconto não pode passar do serviço e CPF/CNPJ precisa ser válido ou ficar em branco.',
           });
         }
-        // Padrão sem retenção; retido só explícito na prévia.
-        if (draft.issRetention === 2
-          && ![11, 14].includes(draft.takerDoc.replace(/\D/g, '').length)) {
-          return send(res, 400, {
-            error: 'Retenção do ISS pelo tomador exige cliente identificado com CPF/CNPJ e endereço completo.',
-          });
-        }
         const orderRows = (await deps.rest(
           `orders?id=eq.${encodeURIComponent(orderId)}&select=id,number,created_at,status_changed_at,delivered_at`,
         )) as Row[];
@@ -611,10 +604,22 @@ export function createNfseHandler(
           }
         }
 
+        // Padrão sem retenção; retido só explícito na prévia. A
+        // conferência vale para o rascunho que vai ser gravado:
+        // nota já "enviando" consulta/reusa a DPS guardada (com a
+        // retenção dela), sem a tela barrar com E0237 de um campo
+        // que nem vai ser usado (02/01/2027).
+        const editavel = !existing || ['rascunho', 'rejeitada'].includes(str(existing.status));
+        if (editavel && draft.issRetention === 2
+          && ![11, 14].includes(draft.takerDoc.replace(/\D/g, '').length)) {
+          return send(res, 400, {
+            error: 'Retenção do ISS pelo tomador exige cliente identificado com CPF/CNPJ e endereço completo.',
+          });
+        }
         // E0237: retenção pelo tomador exige endereço nacional
         // completo do cliente na DPS. Barra antes de enviar, com
         // o rascunho guardado para completar o endereço.
-        if (action === 'emit' && draft.issRetention === 2
+        if (action === 'emit' && editavel && draft.issRetention === 2
           && !(draft.takerAddress && draft.takerDistrict
             && draft.takerCep.replace(/\D/g, '').length === 8
             && draft.takerCityCode.replace(/\D/g, '').length === 7)) {
@@ -643,6 +648,7 @@ export function createNfseHandler(
           });
         }
 
+        const jaEnviando = str(invoice.status) === 'enviando' && num(invoice.dps_number) > 0;
         const begun = (await deps.rpc('nfse_begin_send', {
           p_invoice_id: str(invoice.id),
           p_first_number: cfg.firstDpsNumber,
@@ -678,6 +684,38 @@ export function createNfseHandler(
           serviceAmount: num(invoice.service_amount),
           discount: num(invoice.discount),
         });
+        const finishEarly = async (patch: Row): Promise<Row> => {
+          const rows = (await deps.rest(`nfse_invoices?id=eq.${encodeURIComponent(str(invoice.id))}`, {
+            method: 'PATCH',
+            prefer: 'return=representation',
+            body: { ...patch, updated_at: new Date().toISOString() },
+          })) as Row[];
+          return rows[0];
+        };
+        // Nota presa em "enviando": consulta a mesma DPS ANTES de
+        // reenviar. Se a Sefin já autorizou, fecha sem novo POST;
+        // se não achou, reusa o mesmo número no reenvio abaixo.
+        if (jaEnviando) {
+          const consult = await sefin(
+            cfg.environment, 'GET', `/dps/${id.replace(/^DPS/, '')}`, cert,
+          );
+          const key = str(consult.json?.chaveAcesso);
+          if (key) {
+            const byKey = await sefin(cfg.environment, 'GET', `/nfse/${key}`, cert);
+            if (byKey.json?.nfseXmlGZipB64) {
+              const xml = gunzipB64(str(byKey.json.nfseXmlGZipB64));
+              const done = await finishEarly({
+                status: 'autorizada',
+                access_key: key,
+                nfse_number: nfseNumberFromXml(xml),
+                nfse_xml: xml,
+                rejection: '',
+                authorized_at: new Date().toISOString(),
+              });
+              return send(res, 200, { invoice: publicInvoice(done) });
+            }
+          }
+        }
         const signedXml = signEnveloped('DPS', inf, cert);
         // Grava DPS/Id ANTES do POST: timeout consulta a mesma DPS.
         await deps.rest(`nfse_invoices?id=eq.${encodeURIComponent(str(invoice.id))}`, {
@@ -735,7 +773,7 @@ export function createNfseHandler(
           }
           const held = await finish({
             status: 'enviando',
-            rejection: 'A Sefin não respondeu com certeza se a nota saiu. Não emita outra: toque em Emitir de novo que o PDV consulta/reusa a mesma DPS.',
+            rejection: `A Sefin não respondeu com certeza se a nota saiu. Não emita outra: toque em Consultar/reenviar mesma DPS que o PDV consulta/reusa a mesma DPS. (detalhe: ${result.networkError ? `sem resposta da Sefin${result.error ? ` — ${result.error}` : ''}` : `Sefin respondeu ${result.status}`}; consulta da DPS: ${consult.networkError ? 'sem resposta' : consult.status})`,
           });
           return send(res, 200, { invoice: publicInvoice(held) });
         }

@@ -382,6 +382,8 @@ export interface SefinResult {
   status: number;
   json: Record<string, unknown> | null;
   networkError: boolean;
+  /** Motivo curto da falha de rede (sem corpo/XML), p/ diagnóstico. */
+  error?: string;
 }
 
 /** POST/GET na Sefin Nacional com mTLS do A1. Nunca loga corpo/XML. */
@@ -421,8 +423,8 @@ export async function sefinRequest(
       let json: Record<string, unknown> | null = null;
       try { json = text ? (JSON.parse(text) as Record<string, unknown>) : null; } catch { json = null; }
       return { status: res.status, json, networkError: false };
-    } catch {
-      return { status: 0, json: null, networkError: true };
+    } catch (e) {
+      return { status: 0, json: null, networkError: true, error: String(e instanceof Error ? e.message : e).slice(0, 200) };
     } finally {
       try { client?.close(); } catch { /* já fechado */ }
     }
@@ -455,7 +457,7 @@ export async function sefinRequest(
       },
     );
     req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', () => resolve({ status: 0, json: null, networkError: true }));
+    req.on('error', (e) => resolve({ status: 0, json: null, networkError: true, error: String(e?.message || e).slice(0, 200) }));
     if (payload) req.write(payload);
     req.end();
   });

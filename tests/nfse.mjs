@@ -260,6 +260,17 @@ await t('endpoint: técnico barrado, rascunho idempotente, sem certificado não 
   // Retenção sem endereço completo barra antes do certificado (E0237).
   assert.match(emit.payload.error, /E0237/);
   assert.equal(invoices[0].status, 'rascunho');
+  // Nota presa em "enviando" (sem retenção guardada): a prévia da
+  // tela com retenção não barra a consulta/reuso da mesma DPS.
+  invoices[0].status = 'enviando';
+  invoices[0].iss_retention = 1;
+  invoices[0].dps_number = 9;
+  const reuse = await call(users['u-admin'], {
+    action: 'emit', orderId: 'o1',
+    draft: { ...draft, takerName: 'Empresa Prova', takerDoc: '11222333000181', issRetention: 2 },
+  });
+  assert.doesNotMatch(String(reuse.payload.error || ''), /E0237/);
+  assert.equal(invoices[0].iss_retention, 1); // guardada não muda
 });
 
 

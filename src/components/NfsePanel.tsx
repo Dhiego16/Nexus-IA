@@ -67,7 +67,7 @@ export default function NfsePanel({ db, order, user, onEmitted, onChanged }: {
         || rows.find((i) => i.status === 'enviando')
         || rows.find((i) => i.status === 'rejeitada')
         || rows.find((i) => i.status === 'rascunho');
-      if (live && (live.status === 'rascunho' || live.status === 'rejeitada')) {
+      if (live && (live.status === 'rascunho' || live.status === 'rejeitada' || live.status === 'enviando')) {
         setDraft({
           takerName: live.takerName,
           takerDoc: live.takerDoc,
@@ -137,7 +137,9 @@ export default function NfsePanel({ db, order, user, onEmitted, onChanged }: {
   }
 
   async function emit() {
-    const draftError = nfseDraftError(draft);
+    // Nota "enviando" consulta/reusa a DPS guardada: a prévia da
+    // tela não barra (retenção/endereço valem os da nota guardada).
+    const draftError = invoice?.status === 'enviando' ? null : nfseDraftError(draft);
     if (draftError) { setError(draftError); return; }
     const total = Math.max(0, draft.serviceAmount - draft.discount);
     const ok = await confirmPopup(
@@ -294,6 +296,11 @@ export default function NfsePanel({ db, order, user, onEmitted, onChanged }: {
       {error && <p className="error">{error}</p>}
 
       <div className="actions">
+        {invoice?.status === 'enviando' && (
+          <button className="btn" disabled={busy !== '' || missing.length > 0} onClick={() => void emit()}>
+            {busy === 'emit' ? 'Consultando…' : 'Consultar/reenviar mesma DPS'}
+          </button>
+        )}
         {!locked && (
           <>
             <button className="btn secondary" disabled={busy !== ''} onClick={() => void saveDraft()}>
