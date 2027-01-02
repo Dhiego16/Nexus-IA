@@ -112,7 +112,6 @@ export async function createApprovalQr(pendingToken: string): Promise<ApprovalQr
   // onde a chave do Dono já existe (passkey não atravessa domínio).
   // Só origens conhecidas do PDV são aceitas aqui.
   const knownOrigins = new Set([
-    'https://kactus-pdv.vercel.app',
     'https://kactus-pdv-teste.cj22233333.workers.dev',
     'https://kactus-pdv.cj22233333.workers.dev',
   ]);

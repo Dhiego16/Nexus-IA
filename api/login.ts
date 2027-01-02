@@ -23,6 +23,7 @@ import { clientIp, readJsonBody, send, type ApiRequest, type ApiResponse } from 
 import { timingSafeEqual } from 'node:crypto';
 import { dbErrorMessage } from './_lib/dbError.js';
 import { resolveBackend } from './_lib/backend.js';
+import { credRpId, originFromReq } from './_lib/passkeyRp.js';
 import {
   asAuthLookup,
   getSupabaseDeps,
@@ -155,15 +156,20 @@ export function createSupabaseLoginHandler(
         // recadastro só de aparelho conhecido/sessão válida do Dono.
         const creds = (typeof deps.rest === 'function'
           ? await deps.rest(
-            `passkey_credentials?select=credential_id,revoked_at&user_id=eq.${encodeURIComponent(user.id)}`,
+            `passkey_credentials?select=credential_id,revoked_at,rp_id&user_id=eq.${encodeURIComponent(user.id)}`,
           ).catch(() => null)
-          : null) as Array<{ revoked_at?: string | null }> | null;
+          : null) as Array<{ revoked_at?: string | null; rp_id?: string | null }> | null;
         if (!Array.isArray(creds)) {
           send(res, 503, { error: 'Não foi possível confirmar a proteção do Dono agora. Tente de novo.' });
           return;
         }
         if (creds.length > 0) {
-          const hasActive = creds.some((c) => !c.revoked_at);
+          // Chave ativa só conta se for DESTE endereço: chave do
+          // domínio antigo excluído (Vercel) não aprova QR nenhum e
+          // mandava o iPhone para o 404 (02/01/2027). Sem chave
+          // ativa aqui, aparelho novo cai no recadastro, não no QR.
+          const { rpID } = originFromReq(req);
+          const hasActive = creds.some((c) => !c.revoked_at && credRpId(c) === rpID);
           let knownDevice = false;
           const trusted = readTrustedCookie(req);
           if (trusted) {
@@ -197,7 +203,7 @@ export function createSupabaseLoginHandler(
           if (!knownDevice && !hasActive) {
             send(res, 403, {
               requiresPasskeyEnrollment: true,
-              error: 'PIN certo, mas a chave Face ID foi revogada. Por segurança, aparelho novo não entra só com PIN: recadastre o Face ID num aparelho já conhecido do Dono (Dados da loja) e tente de novo.',
+              error: 'PIN certo, mas não há chave Face ID ativa neste endereço. Por segurança, aparelho novo não entra só com PIN: recadastre o Face ID num aparelho já conhecido do Dono (Dados da loja) e tente de novo.',
             });
             return;
           }

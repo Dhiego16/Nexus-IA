@@ -8,15 +8,15 @@ buildSync({ entryPoints: ['src/qr.ts'], bundle: true, format: 'esm', platform: '
 const q = await import(out + '?v=' + Date.now());
 let n = 0; const t = (name, fn) => { fn(); n += 1; console.log(`ok ${n} — ${name}`); };
 t('URL do QR abre o PDV pedindo login e só então a OS', () => {
-  assert.equal(q.orderQrUrl('https://kactus-pdv.vercel.app/', 'abc 123'), 'https://kactus-pdv.vercel.app/?os=abc%20123');
+  assert.equal(q.orderQrUrl('https://kactus-pdv.cj22233333.workers.dev/', 'abc 123'), 'https://kactus-pdv.cj22233333.workers.dev/?os=abc%20123');
   const app = readFileSync('src/App.tsx', 'utf8');
   assert.match(app, /initialOrderId \? 'orders' : initialTabForRole\(u\.role\)/);
 });
 t('matriz QR válida com os três cantos de localização', () => {
-  const m = q.qrModules('https://kactus-pdv.vercel.app/?os=exemplo');
+  const m = q.qrModules('https://kactus-pdv.cj22233333.workers.dev/?os=exemplo');
   assert.ok(m.length >= 21 && m.length === m[0].length);
   assert.equal(m[0][0], true); assert.equal(m[0][m.length - 1], true); assert.equal(m[m.length - 1][0], true);
-  assert.match(q.qrSvg('https://kactus-pdv.vercel.app/?os=exemplo'), /<svg/);
+  assert.match(q.qrSvg('https://kactus-pdv.cj22233333.workers.dev/?os=exemplo'), /<svg/);
 });
 t('etiqueta com defeito e telefone, sem CPF/IMEI/senha, botão e reimpressão', () => {
   const doc = readFileSync('src/components/PrintDoc.tsx', 'utf8');

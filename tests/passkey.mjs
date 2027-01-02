@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 buildSync({ entryPoints: ['api/passkey.ts', 'api/_lib/supabase.ts', 'api/login.ts', 'api/_lib/crypto.ts'], bundle: true, format: 'esm', platform: 'node', outdir: tmpdir(), outExtension: { '.js': '.mjs' } });
 const api = await import(join(tmpdir(), 'passkey.mjs') + '?v=' + Date.now());
 const sb = await import(join(tmpdir(), '_lib/supabase.mjs') + '?v=' + Date.now());
-assert.equal(api.rpIdFromHost('kactus-pdv.vercel.app:443'), 'kactus-pdv.vercel.app');
+assert.equal(api.rpIdFromHost('kactus-pdv.cj22233333.workers.dev:443'), 'kactus-pdv.cj22233333.workers.dev');
 
 const creds = [];
 const forgotten = [];
@@ -41,7 +41,7 @@ const deps = {
 };
 function fakeRes() { return { code: 0, body: null, headers: {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; }, setHeader(k, v) { this.headers[k] = v; } }; }
 const handler = api.createPasskeyHandler(deps);
-const req = (body, headers = {}) => ({ method: 'POST', headers: { host: 'kactus-pdv.vercel.app', ...headers }, body });
+const req = (body, headers = {}) => ({ method: 'POST', headers: { host: 'kactus-pdv.cj22233333.workers.dev', ...headers }, body });
 
 // Sem chave cadastrada: login Face ID explica e PIN segue reserva.
 let res = fakeRes(); await handler(req({ action: 'loginOptions' }), res);
@@ -53,7 +53,7 @@ assert.equal(res.code, 401);
 const { token } = sb.signStaffJwt(deps, { id: 'u-admin', authUuid: 'uuid-1', role: 'admin' }, 1);
 res = fakeRes(); await handler(req({ action: 'registerOptions' }, { authorization: `Bearer ${token}` }), res);
 assert.equal(res.code, 200);
-assert.equal(res.body.options.rp.id, 'kactus-pdv.vercel.app');
+assert.equal(res.body.options.rp.id, 'kactus-pdv.cj22233333.workers.dev');
 assert.equal(res.body.options.authenticatorSelection.userVerification, 'required');
 assert.equal(challenges.length, 1); assert.equal(challenges[0].purpose, 'register');
 // Revogar marca revoked_at.
@@ -205,7 +205,7 @@ assert.equal(
 );
 assert.deepEqual(
   api.originFromReq({ headers: { host: 'exemplo-invasor.com' } }),
-  { rpID: 'kactus-pdv.vercel.app', origin: 'https://kactus-pdv.vercel.app' },
+  { rpID: 'kactus-pdv.cj22233333.workers.dev', origin: 'https://kactus-pdv.cj22233333.workers.dev' },
 );
 // Domínio definitivo futuro entra por variável do servidor.
 assert.equal(
@@ -213,36 +213,39 @@ assert.equal(
   'pdv.exemplo.com.br',
 );
 const reqHost = (host, body, headers = {}) => ({ method: 'POST', headers: { host, ...headers }, body });
-// Chave antiga sem rp_id = domínio atual; chave do teste só no teste.
-creds.push({ credential_id: 'cred-vercel', user_id: 'u-admin', public_key: 'x', counter: 0, transports: [], name: 'iPhone', created_at: new Date().toISOString(), last_used_at: null, revoked_at: null });
+// Chave do endereço antigo excluído (Vercel) não é oferecida em
+// produção nem aprova QR; chave do teste só no teste.
+creds.push({ credential_id: 'cred-antiga', user_id: 'u-admin', public_key: 'x', counter: 0, transports: [], name: 'iPhone', rp_id: 'kactus-pdv.vercel.app', created_at: new Date().toISOString(), last_used_at: null, revoked_at: null });
 creds.push({ credential_id: 'cred-teste', user_id: 'u-admin', public_key: 'x', counter: 0, transports: [], name: 'iPhone teste', rp_id: TEST_HOST, created_at: new Date().toISOString(), last_used_at: null, revoked_at: null });
-res = fakeRes(); await handler(reqHost('kactus-pdv.vercel.app', { action: 'loginOptions' }), res);
-assert.equal(res.code, 200);
-assert.deepEqual(res.body.options.allowCredentials.map((c) => c.id), ['cred-vercel'], 'domínio atual não oferece chave do teste');
+res = fakeRes(); await handler(reqHost('kactus-pdv.cj22233333.workers.dev', { action: 'loginOptions' }), res);
+assert.equal(res.code, 404, 'produção sem chave ativa própria não oferece a do endereço morto');
 res = fakeRes(); await handler(reqHost(TEST_HOST, { action: 'loginOptions' }), res);
 assert.equal(res.code, 200);
 assert.equal(res.body.options.rpId, TEST_HOST);
-assert.deepEqual(res.body.options.allowCredentials.map((c) => c.id), ['cred-teste'], 'teste não oferece chave do domínio atual');
+assert.deepEqual(res.body.options.allowCredentials.map((c) => c.id), ['cred-teste'], 'teste não oferece chave de outro domínio');
 // Cadastro no domínio novo: rp.id novo e exclude só das chaves dele.
 res = fakeRes(); await handler(reqHost(TEST_HOST, { action: 'registerOptions' }, { authorization: `Bearer ${token}` }), res);
 assert.equal(res.code, 200);
 assert.equal(res.body.options.rp.id, TEST_HOST);
 assert.deepEqual(res.body.options.excludeCredentials.map((c) => c.id), ['cred-teste']);
-// Sem chave neste domínio, mas com chave no atual: QR de aprovação
-// aponta para o domínio que tem a chave (sessão nasce aqui).
+// Sem chave neste domínio e só com chave do endereço morto: QR
+// NÃO aponta para a Vercel excluída (404 no iPhone em 02/01/2027).
 creds.find((c) => c.credential_id === 'cred-teste').revoked_at = new Date().toISOString();
 res = fakeRes(); await handler(reqHost(TEST_HOST, { action: 'approvalCreate', pendingToken: sb.signPasskeyPending(deps, 'u-admin', 1) }), res);
 assert.equal(res.code, 200);
-assert.equal(res.body.approveOrigin, 'https://kactus-pdv.vercel.app', 'QR aprova onde a chave existe');
+assert.equal(res.body.approveOrigin, null, 'QR nunca aponta para o endereço excluído');
 const migRp = readFileSync('supabase/migrations/20270101000001_passkey_rp_id.sql', 'utf8');
 assert.match(migRp, /add column if not exists rp_id/);
 assert.match(migRp, /kactus-pdv\.vercel\.app/);
 const frontPasskey = readFileSync('src/passkey.ts', 'utf8');
 assert.match(frontPasskey, /approveOrigin/, 'tela usa a origem de aprovação do servidor');
 assert.match(frontPasskey, /kactus-pdv-teste\.cj22233333\.workers\.dev/, 'origem do teste é conhecida na tela');
+assert.doesNotMatch(frontPasskey, /vercel\.app/, 'tela não aceita origem do endereço excluído');
+const migRpProd = readFileSync('supabase/migrations/20270102000008_passkey_rp_producao.sql', 'utf8');
+assert.match(migRpProd, /set default 'kactus-pdv\.cj22233333\.workers\.dev'/, 'padrão da coluna é produção');
 // Esquecer este aparelho: apaga lembrança+sessão deste aparelho,
 // limpa os cookies e NÃO revoga a chave (próxima entrada PIN+Face ID).
-creds.find((c) => c.credential_id === 'cred-vercel').revoked_at = null;
+creds.find((c) => c.credential_id === 'cred-antiga').revoked_at = null;
 res = fakeRes();
 await handler(req({ action: 'forgetDevice' }, { authorization: `Bearer ${token}`, cookie: 'pdv_trusted=abc; pdv_refresh=def' }), res);
 assert.equal(res.code, 200);
@@ -250,7 +253,7 @@ assert.deepEqual(forgotten.slice(-2), ['auth_revoke_trusted_devices', 'auth_revo
 const forgetCookies = [].concat(res.headers['Set-Cookie'] || []).join('\n');
 assert.match(forgetCookies, /pdv_trusted=;.*Max-Age=0/, 'limpa cookie do aparelho confiável');
 assert.match(forgetCookies, /pdv_refresh=;.*Max-Age=0/, 'limpa cookie da sessão');
-assert.equal(creds.find((c) => c.credential_id === 'cred-vercel').revoked_at, null, 'chave continua cadastrada');
+assert.equal(creds.find((c) => c.credential_id === 'cred-antiga').revoked_at, null, 'chave continua cadastrada');
 assert.match(passkeyOwner, /Esquecer este aparelho/, 'botão de esquecer aparelho na tela');
 assert.match(passkeyOwner, /não revogue a chave/, 'tela explica a diferença para revogar');
 // Encerrar sessões: TODOS os aparelhos, inclusive este. Servidor
@@ -273,4 +276,12 @@ assert.match(migRevoke, /token_version = token_version \+ 1/, 'JWT vigente morre
 assert.match(migRevoke, /trusted_devices/, 'aparelhos confiáveis apagados');
 assert.match(migRevoke, /refresh_tokens/, 'sessões de renovação revogadas');
 assert.match(migRevoke, /service_role/);
+// Login com PIN certo e só chave ativa do endereço morto: não gera
+// QR para o 404; cai no recadastro em aparelho conhecido.
+loginCreds = [{ credential_id: 'cred-antiga', revoked_at: null, rp_id: 'kactus-pdv.vercel.app' }];
+knownOwner = null; trustedOwner = null;
+res = fakeRes(); await login(req({ username: 'dono', pin: '7391' }), res);
+assert.equal(res.code, 403, 'só chave do endereço morto não abre QR');
+assert.equal(res.body.requiresPasskeyEnrollment, true);
+assert.equal(res.body.pendingToken, undefined);
 console.log('passkey: ok');

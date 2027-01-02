@@ -21,7 +21,7 @@ import {
 } from './_lib/supabase.js';
 import { dbErrorMessage } from './_lib/dbError.js';
 import {
-  credRpId, DEFAULT_RP_ID, isAllowedRpId, originForRpId, originFromReq,
+  credRpId, isAllowedRpId, originForRpId, originFromReq,
 } from './_lib/passkeyRp.js';
 
 export { originFromReq, rpIdFromHost } from './_lib/passkeyRp.js';
@@ -294,10 +294,9 @@ export function createPasskeyHandler(deps: SupabaseDeps | null) {
             counter: info.credential.counter, transports: info.credential.transports ?? [],
             device_type: info.credentialDeviceType, backed_up: info.credentialBackedUp,
             name: name.slice(0, 60), revoked_at: null,
-            // Domínio atual omite: coluna tem esse padrão e o código
-            // roda igual antes da migration em produção. Domínio
-            // novo grava o rp_id (migration aplicada naquele banco).
-            ...(rpID !== DEFAULT_RP_ID ? { rp_id: rpID } : {}),
+            // Sempre grava o domínio: o padrão antigo da coluna era
+            // o endereço excluído da Vercel.
+            rp_id: rpID,
           },
         });
         await trustThisDevice(deps, res, userId);

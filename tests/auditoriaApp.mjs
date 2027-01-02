@@ -1,7 +1,7 @@
 // Auditoria app/API 30/12/2026 (Vision): PIN fraco/bootstrap/troca
 // obrigatória, refresh na abertura, entrada offline com cache, logout
 // limpando cache, rate limit persistente da
-// IA, vercel.json sem /api no SPA e caminho Firestore removido.
+// IA, sem config da Vercel e caminho Firestore removido.
 // Fakes em memória — sem rede, sem credencial, sem usuário real.
 import { buildSync } from 'esbuild';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
@@ -267,11 +267,8 @@ await t('App: refresh na abertura, entrada offline e logout limpando cache', () 
   assert.match(app, /Troque sua senha/);
 });
 
-await t('vercel.json: /api/* nunca cai no HTML do SPA', () => {
-  const v = JSON.parse(readFileSync('vercel.json', 'utf8'));
-  const rewrite = v.rewrites[0];
-  assert.match(rewrite.source, /\(\?!api\/\)/, 'rewrite exclui /api');
-  assert.equal(rewrite.destination, '/index.html');
+await t('sem vercel.json: produção é Cloudflare, endereço antigo excluído', () => {
+  assert.equal(existsSync('vercel.json'), false, 'config da Vercel removida');
 });
 
 await t('caminho Firestore removido do código e das dependências', () => {

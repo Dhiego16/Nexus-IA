@@ -1,7 +1,10 @@
 // Domínios (RP ID) da chave de acesso do Dono.
 //
-// Passkey é amarrada ao domínio: a chave cadastrada em
-// kactus-pdv.vercel.app NÃO funciona em outro endereço. Cada domínio
+// Passkey é amarrada ao domínio: a chave cadastrada num endereço
+// NÃO funciona em outro. O endereço antigo da Vercel foi excluído
+// em 01/01/2027 e saiu da lista: chave só dele não aprova mais nada
+// (em 02/01/2027 o QR caiu no 404 dela depois que a chave do
+// endereço novo foi revogada). Cada domínio
 // precisa do próprio cadastro, e o servidor só oferece/confere as
 // chaves daquele domínio (coluna rp_id; linha antiga sem rp_id é do
 // domínio atual). A trava PIN+Face ID do login continua valendo se
@@ -15,9 +18,9 @@
 // 20270101000001_passkey_rp_id.sql no banco daquele ambiente.
 import type { ApiRequest } from './http.js';
 
-export const DEFAULT_RP_ID = 'kactus-pdv.vercel.app';
-export const TEST_RP_ID = 'kactus-pdv-teste.cj22233333.workers.dev';
 export const PRODUCTION_RP_ID = 'kactus-pdv.cj22233333.workers.dev';
+export const DEFAULT_RP_ID = PRODUCTION_RP_ID;
+export const TEST_RP_ID = 'kactus-pdv-teste.cj22233333.workers.dev';
 
 const BASE_RP_ALLOWLIST = new Set([
   DEFAULT_RP_ID,
